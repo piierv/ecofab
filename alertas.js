@@ -228,7 +228,7 @@ const Alertas = (() => {
     const nuevos = S.regs.filter(r => !regsVistos.has(r.id));
     nuevos.forEach(r => { regsVistos.add(r.id); recientes.set(r.id, Date.now()); });
     for(const [k, t] of recientes) if(Date.now() - t > 12000) recientes.delete(k);
-    recientes.forEach((t, id) => { const tr = document.querySelector(`tr[data-reg="${id}"]`); if(tr) tr.classList.add("nuevo"); });
+    recientes.forEach((t, id) => { document.querySelectorAll(`[data-reg="${id}"]`).forEach(el => el.classList.add("nuevo")); });
     if(nuevos.length){
       nuevos.slice(0, 4).forEach(pulso);
       tono("reg");
@@ -243,8 +243,8 @@ const Alertas = (() => {
   function controles(mostrarlos){
     const a = $("#btn-alertas"), p = $("#btn-pantalla");
     if(mostrarlos != null){ if(a) a.hidden = !mostrarlos; if(p) p.hidden = !mostrarlos || !document.documentElement.requestFullscreen; }
-    if(a){ a.setAttribute("aria-pressed", String(activo)); a.textContent = activo ? "Sonido activado" : "Activar sonido"; }
-    if(p) p.textContent = document.fullscreenElement ? "Salir de pantalla completa" : "Pantalla completa";
+    if(a){ a.setAttribute("aria-pressed", String(activo)); (a.querySelector(".lbl") || a).textContent = activo ? "Sonido activado" : "Activar sonido"; }
+    if(p){ (p.querySelector(".lbl") || p).textContent = document.fullscreenElement ? "Salir de pantalla completa" : "Pantalla completa"; p.setAttribute("aria-pressed", String(!!document.fullscreenElement)); }
   }
   document.addEventListener("fullscreenchange", () => controles());
   document.addEventListener("click", e => {

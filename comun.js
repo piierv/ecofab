@@ -33,6 +33,11 @@ function toast(t){const el=$("#toast");if(!el)return;el.textContent=t;el.classLi
 function lsGet(k){try{const r=localStorage.getItem(k);return r?JSON.parse(r):null}catch(e){return null}}
 function lsSet(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 
+/* Tema guardado (auto, claro u oscuro) */
+const TEMA_KEY="ecofab-tema";
+function aplicarTema(t){const r=document.documentElement;if(t==="light"||t==="dark")r.dataset.theme=t;else delete r.dataset.theme}
+aplicarTema(lsGet(TEMA_KEY));
+
 function crearCliente(){
   const c = window.ECOFAB_CONFIG || {};
   if(!window.supabase || !c.SUPABASE_URL || c.SUPABASE_URL.includes("TU-PROYECTO")){

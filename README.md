@@ -33,6 +33,16 @@ y el mismo token del paso 1.1. El sensor está en el **contenedor D (cortadora l
 `DISPOSITIVO = "esp32-d"`. El panel mostrará "Sensor en línea" cuando lleguen lecturas.
 Para cambiar el contenedor con sensor en la página, edita `SENSOR_ID` en `comun.js`.
 
+## Panel de gestión (dashboard)
+
+- **Estante de contenedores:** los 4 contenedores se llenan con animación al abrir el panel. La superficie se agita en zona amarilla y más rápido en zona roja.
+- **Detalle de cada contenedor:** al tocarlo (o con las teclas A, B, C y D) se abre un panel lateral con la curva de llenado desde el último retiro, la proyección hasta el 95 %, el sensor y la lectura de prueba.
+- **Retiro seguro:** el retiro se registra manteniendo presionado el botón, para evitar retiros por error.
+- **Indicadores** con comparación contra el período anterior (7, 14 o 30 días) y minigráficos.
+- **Gráficos:** residuo por día por contenedor, distribución por material y mapa de calor por día y hora. Pasa el cursor para ver el detalle.
+- **Actividad en vivo** y **tabla de registros** con búsqueda y filtro por contenedor.
+- **Tema** automático, claro u oscuro (botón de la barra superior).
+
 ## Alertas y sincronización con el QR
 
 - **Zonas de color:** el panel cambia de tono según el contenedor más lleno: amarillo desde 80 % y rojo desde 95 %. También cambian el ícono de la pestaña y el título.

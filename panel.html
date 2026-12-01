@@ -6,14 +6,15 @@
 <title>Gestión de contenedores – EcoFab Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,500..800&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,500..800&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/estilos.css">
+<link rel="stylesheet" href="/dashboard.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="/config.js"></script>
 <script src="/comun.js"></script>
 <script src="/alertas.js"></script>
 </head>
-<body>
+<body class="dash">
 <header class="top">
   <div class="top-in">
     <a class="brand" href="/panel">
@@ -21,27 +22,95 @@
       <b>EcoFab Lab</b>
     </a>
     <nav class="nav" aria-label="Secciones">
-      <a href="/panel" aria-current="page">Panel de gestión</a>
+      <a href="/panel" aria-current="page">Panel</a>
       <a href="/qr">Códigos QR</a>
-      <a href="/registro" target="_blank" rel="noopener">Ver registro en celular</a>
-      <button type="button" class="nav-btn" id="btn-alertas" aria-pressed="false" hidden>Activar sonido</button>
-      <button type="button" class="nav-btn" id="btn-pantalla" hidden>Pantalla completa</button>
-      <a href="#" id="logout" hidden>Cerrar sesión</a>
+      <a href="/registro" target="_blank" rel="noopener">Registro en celular</a>
     </nav>
+    <div class="d-tools">
+      <span class="d-live" id="d-live" hidden><i></i>En vivo</span>
+      <button type="button" class="d-icon" id="btn-alertas" aria-pressed="false" hidden></button>
+      <button type="button" class="d-icon" id="btn-pantalla" aria-pressed="false" hidden></button>
+      <button type="button" class="d-icon solo" id="btn-tema"></button>
+      <a href="#" class="d-icon" id="logout" hidden></a>
+    </div>
   </div>
 </header>
 <main id="view"></main>
+<div class="d-scrim" id="scrim" hidden></div>
+<aside class="d-drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dr-t" aria-hidden="true" inert><div class="d-drawer-in" id="drawer-in"></div></aside>
+<div class="d-tip" id="tip" role="tooltip" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
+/* =====================================================================
+   Panel de gestión EcoFab Lab: dashboard en vivo
+   ===================================================================== */
 const sb = crearCliente();
 const S = {bins:{}, regs:[], alerts:[], pickups:[], mats:[]};
-let sliderVal=null, pickArmed=0, canal=null;
+const UI = {range:14, drawer:null, q:"", fbin:"all", rows:25, montado:false, anim:true, visto:null, actualizado:Date.now(), holding:false};
+let canal=null;
+const DAY=864e5;
+const reduce=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const IC={
+  bell:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
+  max:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  sun:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
+  moon:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+  auto:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>',
+  qr:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h2M20 14v2"/></svg>',
+  out:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg>',
+  x:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  wave:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3l3-7 4 14 3-7h5"/></svg>'
+};
+function fillIcons(){
+  $("#btn-alertas").innerHTML=IC.bell+'<span class="lbl">Activar sonido</span>';
+  $("#btn-pantalla").innerHTML=IC.max+'<span class="lbl">Pantalla completa</span>';
+  $("#logout").innerHTML=IC.out+'<span class="lbl">Salir</span>';
+  pintarTema();
+}
+function pintarTema(){
+  const t=lsGet(TEMA_KEY)||"auto",b=$("#btn-tema");
+  const n={auto:"Tema automático",light:"Tema claro",dark:"Tema oscuro"}[t];
+  b.innerHTML=(t==="light"?IC.sun:t==="dark"?IC.moon:IC.auto);
+  b.setAttribute("aria-label",n+". Cambiar tema");b.title=n;
+}
+$("#btn-tema").addEventListener("click",()=>{
+  const orden=["auto","light","dark"],t=lsGet(TEMA_KEY)||"auto",n=orden[(orden.indexOf(t)+1)%3];
+  lsSet(TEMA_KEY,n==="auto"?null:n);aplicarTema(n);pintarTema();
+  toast({auto:"Tema automático: sigue al sistema.",light:"Tema claro.",dark:"Tema oscuro."}[n]);
+});
+fillIcons();
+
+/* ---------- Utilidades ---------- */
+function contar(el,to,dec=0,suf=""){
+  if(!el)return;const from=Number(el.dataset.v||0);el.dataset.v=to;
+  if(reduce()||Math.abs(from-to)<1e-9){el.textContent=fmt(to,dec)+suf;return}
+  const t0=performance.now(),d=950;
+  const f=t=>{const k=Math.min(1,(t-t0)/d),e=1-Math.pow(1-k,3);el.textContent=fmt(from+(to-from)*e,dec)+suf;if(k<1)requestAnimationFrame(f)};
+  requestAnimationFrame(f);
+}
+const inicioDia=d=>{const x=new Date(d);x.setHours(0,0,0,0);return x};
+function dias(R){const hoy=inicioDia(Date.now());return Array.from({length:R},(_,i)=>{const d=new Date(hoy);d.setDate(hoy.getDate()-(R-1-i));return d})}
+function regsEntre(a,b){return S.regs.filter(r=>{const t=new Date(r.creado).getTime();return t>=a&&t<b})}
+function rangoActual(){const ds=dias(UI.range);return {desde:ds[0].getTime(),hasta:Date.now()+1}}
+function nice(m){if(!(m>0))return 1;const p=Math.pow(10,Math.floor(Math.log10(m)));for(const k of [1,2,2.5,5,10])if(k*p>=m-1e-9)return k*p;return 10*p}
+const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const pctOf=id=>Number((S.bins[id]||{}).pct||0);
+const kgOf=r=>Number(r.gramos)/1000;
+function matLabel(r){const m=matOf(r.material);return r.submaterial?r.submaterial:(m?m.label:r.material)}
+function fechaCorta(d){return new Date(d).toLocaleDateString("es-CL",{day:"numeric",month:"short"}).replace(".","")}
+function sensorEstado(b){
+  if(!b||b.sensor_ts==null)return {k:"off",t:"Sin lecturas del sensor"};
+  const on=b.sensor_fuente==="esp32"&&Date.now()-new Date(b.sensor_ts).getTime()<60000;
+  if(on)return {k:"on",t:"Sensor en línea"};
+  return {k:"off",t:(b.sensor_fuente==="manual"?"Lectura de prueba ":"Última lectura ")+ago(b.sensor_ts)};
+}
 
 /* ---------- Sesión ---------- */
 function renderLogin(msg){
-  $("#logout").hidden=true;
-  Alertas.apagar();
+  $("#logout").hidden=true;$("#d-live").hidden=true;
+  Alertas.apagar();cerrarDrawer(true);UI.montado=false;
   $("#view").innerHTML=`<form class="login" id="login-form">
     <h1>Panel de gestión</h1>
     <p>Entra con la cuenta del equipo del laboratorio.</p>
@@ -52,8 +121,9 @@ function renderLogin(msg){
   </form>`;
   $("#login-form").addEventListener("submit",async e=>{
     e.preventDefault();
+    const bt=e.target.querySelector("button");bt.disabled=true;bt.textContent="Entrando…";
     const {error}=await sb.auth.signInWithPassword({email:$("#em").value.trim(),password:$("#pw").value});
-    if(error){$("#login-err").textContent="Correo o contraseña incorrectos.";return}
+    if(error){$("#login-err").textContent="Correo o contraseña incorrectos.";bt.disabled=false;bt.textContent="Entrar al panel";return}
     iniciar();
   });
 }
@@ -67,20 +137,27 @@ async function iniciar(){
   if(!esStaff){await sb.auth.signOut();return renderLogin("Esta cuenta no está autorizada para el panel. Pide que la agreguen al equipo del laboratorio.")}
   $("#logout").hidden=false;
   Alertas.controles(true);
-  $("#view").innerHTML=`<p class="empty">Cargando datos…</p>`;
-  await Promise.all([cargar("contenedores"),cargar("registros"),cargar("avisos"),cargar("retiros"),cargar("materiales")]);
-  renderGestion();
+  $("#view").innerHTML=esqueletoCarga();
+  await Promise.all(["contenedores","registros","avisos","retiros","materiales"].map(cargar));
+  if(!S.bins[SENSOR_ID]){$("#view").innerHTML=`<p class="note danger">No se encontraron los contenedores. Revisa que el esquema SQL se haya ejecutado completo.</p>`;return}
+  montar();
+  refrescar();
   suscribir();
+}
+function esqueletoCarga(){
+  return `<section class="d d-cargando" aria-busy="true"><div class="d-head"><div><h1>Gestión de contenedores</h1><p>Cargando datos…</p></div></div>
+    <div class="d-shelf"><div class="d-rack">${IDS.map(()=>`<div class="d-sk d-sk-bin"></div>`).join("")}</div></div>
+    <div class="d-kpis">${"<div class='d-sk d-sk-kpi'></div>".repeat(4)}</div></section>`;
 }
 
 /* ---------- Datos ---------- */
-async function cargar(tabla){
-  if(tabla==="contenedores"){const {data}=await sb.from("contenedores").select("*").order("id");if(data){S.bins={};data.forEach(c=>S.bins[c.id]=c)}}
-  if(tabla==="registros"){const desde=new Date();desde.setDate(1);desde.setHours(0,0,0,0);desde.setDate(desde.getDate()-31);
-    const {data}=await sb.from("registros").select("*").gte("creado",desde.toISOString()).order("creado",{ascending:false}).limit(2000);if(data)S.regs=data}
-  if(tabla==="avisos"){const {data}=await sb.from("avisos").select("*").order("creado",{ascending:false}).limit(30);if(data)S.alerts=data}
-  if(tabla==="materiales"){const {data}=await sb.from("materiales").select("*");if(data)S.mats=data}
-  if(tabla==="retiros"){const {data}=await sb.from("retiros").select("*").order("creado",{ascending:false}).limit(30);if(data)S.pickups=data}
+async function cargar(t){
+  if(t==="contenedores"){const {data}=await sb.from("contenedores").select("*").order("id");if(data){S.bins={};data.forEach(c=>S.bins[c.id]=c)}}
+  if(t==="registros"){const desde=inicioDia(Date.now());desde.setDate(desde.getDate()-62);
+    const {data}=await sb.from("registros").select("*").gte("creado",desde.toISOString()).order("creado",{ascending:false}).limit(4000);if(data)S.regs=data}
+  if(t==="avisos"){const {data}=await sb.from("avisos").select("*").order("creado",{ascending:false}).limit(40);if(data)S.alerts=data}
+  if(t==="retiros"){const {data}=await sb.from("retiros").select("*").order("creado",{ascending:false}).limit(60);if(data)S.pickups=data}
+  if(t==="materiales"){const {data}=await sb.from("materiales").select("*");if(data)S.mats=data}
 }
 const pendientes=new Set();let recargaT;
 function suscribir(){
@@ -89,134 +166,401 @@ function suscribir(){
   ["contenedores","registros","avisos","retiros"].forEach(t=>{
     canal.on("postgres_changes",{event:"*",schema:"public",table:t},()=>{
       pendientes.add(t);clearTimeout(recargaT);
-      recargaT=setTimeout(async()=>{const ts=[...pendientes];pendientes.clear();await Promise.all(ts.map(cargar));renderGestion()},400);
+      recargaT=setTimeout(async()=>{const ts=[...pendientes];pendientes.clear();await Promise.all(ts.map(cargar));refrescar()},350);
     });
   });
-  canal.subscribe();
+  canal.subscribe(st=>{const l=$("#d-live");if(l)l.hidden=st!=="SUBSCRIBED"});
 }
 async function accion(fn,args,ok){
   const {error}=await sb.rpc(fn,args);
   if(error){toast(error.message||"No se pudo completar la acción.");return false}
   if(ok)toast(ok);
-  await cargar("contenedores");await cargar("retiros");await cargar("avisos");renderGestion();
+  await Promise.all(["contenedores","retiros","avisos"].map(cargar));refrescar();
   return true;
 }
+Alertas.onRetiro=id=>accion("registrar_retiro",{p_contenedor:id},`Retiro del contenedor ${id} registrado.`);
 
-/* ---------- Vista ---------- */
-const pctOf=id=>Number((S.bins[id]||{}).pct||0);
-function binSvg(pct,hex){
-  const top=22,bottom=168,inner=bottom-top,lvl=bottom-inner*pct/100,y80=bottom-inner*.8,y95=bottom-inner*.95;
-  const shape="M24 22 H126 L118 168 Q117 176 109 176 H41 Q33 176 32 168 Z";
-  return `<svg class="bin-svg" viewBox="0 0 150 190" role="img" aria-label="Contenedor lleno al ${fmt(pct,0)} por ciento">
-    <defs><clipPath id="bin-clip"><path d="${shape}"/></clipPath></defs>
-    <path d="${shape}" fill="var(--surface-2)"/>
-    <g clip-path="url(#bin-clip)"><rect x="0" y="${lvl}" width="150" height="${190-lvl}" fill="${hex}" opacity=".88"/></g>
-    <line x1="20" x2="130" y1="${y80}" y2="${y80}" stroke="var(--warn)" stroke-dasharray="4 4" stroke-width="1.5"/>
-    <line x1="20" x2="130" y1="${y95}" y2="${y95}" stroke="var(--danger)" stroke-dasharray="4 4" stroke-width="1.5"/>
-    <text x="134" y="${y80+4}" font-size="10" fill="var(--warn)">80</text><text x="134" y="${y95+4}" font-size="10" fill="var(--danger)">95</text>
-    <path d="${shape}" fill="none" stroke="var(--ink-2)" stroke-width="2.5"/>
-    <rect x="14" y="10" width="122" height="12" rx="4" fill="var(--ink-2)"/><rect x="62" y="12" width="26" height="9" rx="2" fill="var(--surface)"/>
+/* ---------- Estructura (se arma una sola vez) ---------- */
+const BIN_SHAPE="M14 18 H106 L99 136 Q98 144 90 144 H30 Q22 144 21 136 Z";
+const BIN_TOP=18,BIN_BOT=144,BIN_H=BIN_BOT-BIN_TOP;
+function binSvg(id,suf){
+  const ola="M-120 "+BIN_TOP+" q15 -5 30 0 "+"t30 0 ".repeat(15)+"V170 H-120 Z";
+  const y80=BIN_BOT-BIN_H*.8,y95=BIN_BOT-BIN_H*.95;
+  return `<svg class="d-binsvg" viewBox="0 0 120 152" aria-hidden="true">
+    <defs><clipPath id="clip-${id}-${suf}"><path d="${BIN_SHAPE}"/></clipPath></defs>
+    <path class="d-bin-body" d="${BIN_SHAPE}"/>
+    <g clip-path="url(#clip-${id}-${suf})"><g class="d-lvl" style="transform:translateY(${BIN_H}px)"><path class="d-ola" d="${ola}" fill="${BINS[id].hex}"/></g></g>
+    <line class="d-th d-th80" x1="8" x2="112" y1="${y80}" y2="${y80}"/><line class="d-th d-th95" x1="8" x2="112" y1="${y95}" y2="${y95}"/>
+    <path class="d-bin-line" d="${BIN_SHAPE}"/>
+    <rect class="d-bin-lid" x="8" y="8" width="104" height="10" rx="3.5"/>
   </svg>`;
 }
-function renderGestion(){
-  if(document.activeElement&&document.activeElement.id==="sim-range")return;
-  if(!S.bins[SENSOR_ID]){$("#view").innerHTML=`<p class="note danger">No se encontraron los contenedores. Revisa que el esquema SQL se haya ejecutado completo.</p>`;return}
-  const now=new Date(),dayStr=now.toDateString();
-  const mes=S.regs.filter(r=>{const d=new Date(r.creado);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()});
-  const today=S.regs.filter(r=>new Date(r.creado).toDateString()===dayStr).length;
-  const kg=mes.reduce((a,r)=>a+Number(r.gramos)/1000,0);
-  const deps=mes.filter(r=>!r.via_operador),first=deps.filter(r=>r.intentos===1).length;
-  const acc=deps.length?first/deps.length*100:100;
-  const toPick=IDS.filter(id=>pctOf(id)>=80).length;
-  const SID=SENSOR_ID,A=S.bins[SID],pA=pctOf(SID),stA=statusOf(pA);
-  const hasSensor=A.sensor_ts!=null;
-  const online=hasSensor&&A.sensor_fuente==="esp32"&&Date.now()-new Date(A.sensor_ts).getTime()<60000;
-  const sBadge=!hasSensor?`<span class="badge b-off"><i></i>Sin lecturas del sensor</span>`:online?`<span class="badge b-ok"><i></i>Sensor en línea</span>`:`<span class="badge b-off"><i></i>${A.sensor_fuente==="manual"?"Lectura de prueba":"Última lectura"} ${ago(A.sensor_ts)}</span>`;
-  if(sliderVal==null)sliderVal=Math.round(Number(A.sensor_pct||0));
-  const regA=mes.filter(r=>r.contenedor===SID).length;
-  const llenos=IDS.filter(id=>pctOf(id)>=95),casi=IDS.filter(id=>pctOf(id)>=80&&pctOf(id)<95);
-  const banner=llenos.length?`<div class="zona-aviso full" role="status"><span><b>${llenos.length===1?`El contenedor ${llenos[0]}, ${esc(BINS[llenos[0]].name)}, está listo para retiro.`:`Hay ${llenos.length} contenedores listos para retiro: ${llenos.join(", ")}.`}</b> ${llenos.length===1?`Gestor: ${esc(S.bins[llenos[0]].gestor)}.`:"Revisa cada uno abajo."}${casi.length?` También ${casi.length===1?"está":"están"} casi ${casi.length===1?"lleno":"llenos"}: ${casi.join(", ")}.`:""}</span>${llenos.length===1?`<button class="btn dark" data-pick="${llenos[0]}">Registrar retiro</button>`:""}</div>`
-    :casi.length?`<div class="zona-aviso warn" role="status"><span><b>${casi.length===1?`El contenedor ${casi[0]} está casi lleno (${fmt(pctOf(casi[0]),0)} %).`:`Casi llenos: ${casi.map(id=>`${id} al ${fmt(pctOf(id),0)} %`).join(", ")}.`}</b> Conviene coordinar el retiro.</span></div>`:"";
-
-  $("#view").innerHTML=`<section>
-    <div class="dash-head"><div><h1>Gestión de contenedores</h1><p>Laboratorio Lab881, ${now.toLocaleDateString("es-CL",{month:"long",year:"numeric"})}</p></div>
-      <a class="btn" href="/qr">Imprimir códigos QR</a></div>
-    ${banner}
-    <p class="note info phone-note">El panel está pensado para PC o tablet. En el celular se ve en una sola columna.</p>
-    <div class="stats">
-      <div class="stat"><span>Registros hoy</span><b>${today}</b></div>
-      <div class="stat"><span>Generado este mes</span><b>${fmt(kg)}</b><small>kg</small></div>
-      <div class="stat"><span>Bien separado al primer intento</span><b>${fmt(acc,0)}</b><small>%</small></div>
-      <div class="stat"><span>Por retirar</span><b>${toPick}</b><small>de 4</small></div>
+function setNivel(scope,p){
+  const g=scope.querySelector(".d-lvl");if(g)g.style.transform=`translateY(${BIN_H*(1-Math.min(100,Math.max(0,p))/100)}px)`;
+}
+function montar(){
+  const segIdx=[7,14,30].indexOf(UI.range);
+  $("#view").innerHTML=`<section class="d">
+    <div class="d-head">
+      <div><h1>Gestión de contenedores</h1><p id="d-sub">Laboratorio Lab881</p></div>
+      <div class="d-head-acc">
+        <div class="d-seg" role="radiogroup" aria-label="Período de los gráficos" style="--i:${segIdx}">
+          ${[7,14,30].map(n=>`<button type="button" role="radio" aria-checked="${UI.range===n}" data-rango="${n}">${n} días</button>`).join("")}
+          <span class="d-seg-ind" aria-hidden="true"></span>
+        </div>
+        <a class="btn d-btn" href="/qr">${IC.qr}Imprimir QR</a>
+      </div>
     </div>
-    <div class="grid2"><div>
-      <div class="panel bin-card" data-bin-card="${SID}"><h2>Contenedor ${SID}, ${esc(BINS[SID].name)} <small>prototipo con sensor</small></h2>
-        <div class="live">${binSvg(pA,BINS[SID].hex)}
-          <div>
-            <div class="big">${fmt(pA,0)}<small> %</small></div>
-            <div class="meta">${hasSensor?(A.sensor_fuente==="esp32"?`Medido por el sensor ultrasónico${A.sensor_dist!=null?`, a ${fmt(A.sensor_dist)} cm de la superficie`:""}.`:"Nivel puesto con la lectura de prueba."):"Sin sensor conectado: el nivel se estima con los registros."} ${regA} registro${regA===1?"":"s"} este mes.</div>
-            <p style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><span class="badge b-${stA.k}"><i></i>${stA.t}</span>${sBadge}</p>
-            <p class="prono">${esc(Alertas.pronostico(SID,S).t)}</p>
-            <button class="btn dark" data-pick="${SID}">Registrar retiro</button>
-          </div>
-        </div>
-        <div class="sensor-row">
-          <label for="sim-range">Lectura de prueba</label>
-          <input type="range" id="sim-range" min="0" max="100" step="1" value="${sliderVal}">
-          <b id="sim-val">${sliderVal} %</b>
-          <button class="btn" data-act="sim">Enviar lectura</button>
-        </div>
-      </div>
-      <div class="panel"><h2>Contenedores de maqueta <small>nivel estimado por registros</small></h2>
-        <div class="models">${IDS.filter(id=>id!==SID).map(id=>{const b=S.bins[id],p=pctOf(id),st=statusOf(p);return `<div class="model bin-card" data-bin-card="${id}">
-          <div class="h"><span class="mini" style="background:${BINS[id].hex}">${id}</span><b>${esc(b.nombre)}</b></div>
-          <div class="bar"><i style="width:${p}%;background:${BINS[id].hex}"></i></div>
-          <div class="row"><span>${fmt(p,0)} % lleno</span><span>${fmt(b.kg)} kg</span></div>
-          <p style="margin:8px 0 0"><span class="badge b-${st.k}"><i></i>${st.t}</span></p>
-          <p class="prono">${esc(Alertas.pronostico(id,S).c)}</p>
-          <button class="btn" data-pick="${id}">Registrar retiro</button></div>`}).join("")}</div>
-      </div>
-      <div class="panel"><h2>Últimos registros <small>${mes.length} este mes</small></h2>
-        ${S.regs.length?`<div class="tbl"><table><thead><tr><th>Hora</th><th>Cont.</th><th>Material</th><th>Origen</th><th>Cantidad</th><th>Intentos</th></tr></thead><tbody>
-        ${S.regs.slice(0,15).map(r=>{const m=matOf(r.material);const b=BINS[r.contenedor]||BINS.A;return `<tr data-reg="${esc(r.id)}"><td>${dayTime(r.creado)}</td><td><span class="mini" style="background:${b.hex}">${esc(r.contenedor)}</span></td><td>${esc(m?m.label:r.material)}${r.submaterial?", "+esc(r.submaterial):""}</td><td>${esc(r.origen)}</td><td>${r.estimado?"≈ ":""}${fmt(r.gramos,0)} g</td><td>${r.via_operador?"Operador":fmt(r.intentos,0)}</td></tr>`}).join("")}
-        </tbody></table></div>`:`<p class="empty">Aún no hay registros. Escanea el QR de la estación para hacer el primero.</p>`}
-      </div>
-    </div><div>
-      <div class="panel"><h2>Avisos</h2>
-        ${S.alerts.length?`<ul class="list">${S.alerts.slice(0,8).map(a=>`<li><span class="dotc" style="background:var(--${a.nivel==="full"?"danger":"warn"})"></span><span>${esc(a.texto)}<span class="when">${dayTime(a.creado)}</span></span></li>`).join("")}</ul>`:`<p class="empty">Sin avisos. Los contenedores avisan al llegar al 80 % y al 95 %.</p>`}
-      </div>
-      <div class="panel"><h2>Retiros</h2>
-        ${S.pickups.length?`<ul class="list">${S.pickups.slice(0,8).map(p=>`<li><span class="dotc" style="background:${(BINS[p.contenedor]||BINS.A).hex}"></span><span>Contenedor ${esc(p.contenedor)}: ${fmt(p.kg)} kg, al ${fmt(p.pct,0)} %. Gestor: ${esc(p.gestor)}<span class="when">${dayTime(p.creado)}</span></span></li>`).join("")}</ul>`:`<p class="empty">Todavía no se registran retiros.</p>`}
-      </div>
-      <div class="panel"><h2>Dónde está cada contenedor</h2>
-        <ul class="list">${IDS.map(id=>{const b=S.bins[id];return `<li><span class="dotc" style="background:${BINS[id].hex}"></span><span><b>${id}, ${esc(b.nombre)}</b>${b.fisico?" (físico)":" (maqueta)"}<span class="when">${esc(b.ubicacion)}. Retira: ${esc(b.gestor)}</span></span></li>`}).join("")}</ul>
-      </div>
-    </div></div>
+    <div id="d-banner"></div>
+    <div class="d-shelf">
+      <div class="d-shelf-head"><h2>Contenedores</h2><p>Abre uno para ver su curva de llenado y registrar el retiro.<span class="d-atajo"> Atajo: teclas A, B, C y D.</span></p></div>
+      <div class="d-rack">${IDS.map(id=>`
+        <button type="button" class="d-bin bin-card" data-bin-card="${id}" data-open="${id}" style="--bin:${BINS[id].hex}">
+          <span class="d-bin-top"><span class="d-bin-id">${id}</span><span class="d-bin-name">${esc(BINS[id].name)}</span></span>
+          <span class="d-bin-fig">${binSvg(id,"rack")}<span class="d-bin-pct"><b data-f="pct">0</b><small>%</small></span></span>
+          <span class="d-bin-foot"><span class="d-st" data-f="st"><i></i><span></span></span><span class="d-bin-kg" data-f="kg"></span></span>
+          <span class="d-bin-prono" data-f="prono"></span>
+          ${BINS[id].physical?`<span class="d-sensor" data-f="sensor"><i></i><span></span></span>`:`<span class="d-sensor maq">Maqueta, nivel por registros</span>`}
+        </button>`).join("")}</div>
+    </div>
+    <div class="d-kpis">
+      ${[["regs","Registros"],["kg","Residuo generado"],["acc","Bien separado al primer intento"],["pick","Por retirar"]].map(([k,l])=>`
+      <div class="d-kpi" data-k="${k}"><span class="d-kpi-l">${l}</span>
+        <div class="d-kpi-v"><b data-f="v">0</b><small data-f="u"></small></div>
+        <span class="d-delta" data-f="d"></span>
+        <div class="d-kpi-vis" data-f="vis"></div></div>`).join("")}
+    </div>
+    <div class="d-grid">
+      <section class="d-card d-span2"><header><div><h2>Residuo por día</h2><p>Kilos registrados, separados por contenedor</p></div><div class="d-legend">${IDS.map(id=>`<span><i style="background:${BINS[id].hex}"></i>${id}</span>`).join("")}</div></header><div id="ch-dias" class="d-chart"></div></section>
+      <section class="d-card"><header><div><h2>Por material</h2><p id="ch-mat-sub"></p></div></header><div id="ch-mat"></div></section>
+      <section class="d-card d-span2"><header><div><h2>¿Cuándo se genera más residuo?</h2><p>Registros por día de la semana y hora</p></div></header><div id="ch-heat" class="d-chart"></div></section>
+      <section class="d-card d-feed-card"><header><div><h2>Actividad</h2><p>Registros, avisos y retiros</p></div></header><ul id="d-feed" class="d-feed"></ul></section>
+    </div>
+    <section class="d-card d-tbl-card">
+      <header class="d-tbl-head"><div><h2>Registros</h2><p id="tbl-sub"></p></div>
+        <div class="d-tbl-tools">
+          <input type="search" id="tbl-q" placeholder="Buscar material, origen o máquina" aria-label="Buscar registros" value="${esc(UI.q)}">
+          <div class="d-chips" role="group" aria-label="Filtrar por contenedor">${["all",...IDS].map(b=>`<button type="button" class="d-chip" data-fbin="${b}" aria-pressed="${UI.fbin===b}">${b==="all"?"Todos":`<i style="background:${BINS[b].hex}"></i>${b}`}</button>`).join("")}</div>
+        </div></header>
+      <div class="tbl"><table><thead><tr><th>Hora</th><th>Cont.</th><th>Material</th><th>Origen</th><th>Máquina</th><th class="num">Cantidad</th><th class="num">Intentos</th></tr></thead><tbody id="tbl-body"></tbody></table></div>
+      <p class="empty" id="tbl-empty" hidden></p>
+      <button type="button" class="btn d-more" id="tbl-more" hidden>Ver más registros</button>
+    </section>
   </section>`;
-  Alertas.trasRender(S);
+  UI.montado=true;UI.anim=true;UI.visto=null;
 }
 
-$("#view").addEventListener("click",e=>{
-  const t=e.target.closest("button");if(!t||!S.bins[SENSOR_ID])return;
-  if(t.dataset.pick){
-    const id=t.dataset.pick;
-    if(t.dataset.armed!=="1"){t.dataset.armed="1";t.textContent="Toca otra vez para confirmar";pickArmed=Date.now();return}
-    t.textContent="Registrando…";t.disabled=true;
-    accion("registrar_retiro",{p_contenedor:id},`Retiro del contenedor ${id} registrado.`);
-    return;
-  }
-  if(t.dataset.act==="sim"){
-    const v=Number($("#sim-range").value);sliderVal=v;t.disabled=true;
-    accion("lectura_prueba",{p_pct:v},`Lectura de prueba enviada: ${v} %.`);
-  }
-});
-document.addEventListener("input",e=>{if(e.target.id==="sim-range"){sliderVal=Number(e.target.value);const v=$("#sim-val");if(v)v.textContent=sliderVal+" %"}});
-document.addEventListener("change",e=>{if(e.target.id==="sim-range")e.target.blur()});
-setInterval(()=>{if(S.bins[SENSOR_ID]&&$("#logout")&&!$("#logout").hidden&&Date.now()-pickArmed>6000)renderGestion()},15000);
+/* ---------- Actualización en vivo ---------- */
+function refrescar(){
+  if(!UI.montado||!S.bins[SENSOR_ID])return;
+  UI.actualizado=Date.now();
+  pintarSub();pintarBanner();pintarRack();pintarKpis();
+  pintarDias();pintarMateriales();pintarHeat();pintarFeed();pintarTabla();
+  if(UI.drawer)pintarDrawer();
+  UI.anim=false;
+  Alertas.trasRender(S);
+}
+function pintarSub(){
+  const s=Math.round((Date.now()-UI.actualizado)/1000);
+  $("#d-sub").textContent=`Laboratorio Lab881. ${s<5?"Actualizado recién":`Actualizado hace ${s} s`}.`;
+}
+function pintarBanner(){
+  const llenos=IDS.filter(id=>pctOf(id)>=95),casi=IDS.filter(id=>pctOf(id)>=80&&pctOf(id)<95);
+  $("#d-banner").innerHTML=llenos.length?`<div class="zona-aviso full" role="status"><span><b>${llenos.length===1?`El contenedor ${llenos[0]}, ${esc(BINS[llenos[0]].name)}, está listo para retiro.`:`Hay ${llenos.length} contenedores listos para retiro: ${llenos.join(", ")}.`}</b> ${llenos.length===1?`Gestor: ${esc(S.bins[llenos[0]].gestor)}.`:""}${casi.length?` Casi ${casi.length===1?"lleno":"llenos"}: ${casi.join(", ")}.`:""}</span>${llenos.length===1?`<button type="button" class="btn dark" data-open="${llenos[0]}">Ver y registrar retiro</button>`:""}</div>`
+    :casi.length?`<div class="zona-aviso warn" role="status"><span><b>${casi.length===1?`El contenedor ${casi[0]} está casi lleno (${fmt(pctOf(casi[0]),0)} %).`:`Casi llenos: ${casi.map(id=>`${id} al ${fmt(pctOf(id),0)} %`).join(", ")}.`}</b> Conviene coordinar el retiro.</span><button type="button" class="btn" data-open="${casi[0]}">Ver contenedor ${casi[0]}</button></div>`:"";
+}
+function pintarRack(){
+  const primera=UI.anim;
+  IDS.forEach(id=>{
+    const card=document.querySelector(`.d-bin[data-bin-card="${id}"]`);if(!card)return;
+    const b=S.bins[id],p=pctOf(id),st=statusOf(p),pr=Alertas.pronostico(id,S);
+    card.dataset.st=st.k;
+    const f=k=>card.querySelector(`[data-f="${k}"]`);
+    const go=()=>{setNivel(card,p);contar(f("pct"),p,0)};
+    if(primera&&!reduce())requestAnimationFrame(()=>requestAnimationFrame(go));else go();
+    f("st").lastElementChild.textContent=st.t;
+    f("kg").textContent=`${fmt(b.kg)} de ${fmt(b.capacidad_kg,0)} kg`;
+    f("prono").textContent=pr.c;
+    if(BINS[id].physical){const se=sensorEstado(b),el=f("sensor");el.dataset.k=se.k;el.lastElementChild.textContent=se.t}
+    card.setAttribute("aria-label",`Contenedor ${id}, ${BINS[id].name}: ${fmt(p,0)} % lleno, ${st.t}. Abrir detalle.`);
+  });
+}
+function spark(vals,col){
+  const W=120,H=34,n=vals.length;if(!n)return"";
+  const max=Math.max(...vals,1e-9),x=i=>n===1?W/2:i*W/(n-1),y=v=>H-3-(v/max)*(H-8);
+  const pts=vals.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  return `<svg class="d-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0,${H} L${pts.join(" L")} L${W},${H} Z" fill="${col}" opacity=".13"/>
+    <path class="d-spark-l" pathLength="100" d="M${pts.join(" L")}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+}
+function deltaHtml(a,b,{puntos=false,bueno=null}={}){
+  const R=UI.range;
+  if(puntos){if(b==null||a==null)return"";const d=a-b;if(Math.abs(d)<.5)return`<span class="d-flat">Igual que los ${R} días anteriores</span>`;
+    return `<span class="${bueno?(d>0?"d-good":"d-bad"):"d-neu"}">${d>0?"▲":"▼"} ${fmt(Math.abs(d),0)} pts</span> vs. ${R} días anteriores`}
+  if(!b&&!a)return`<span class="d-flat">Sin registros en este período</span>`;
+  if(!b)return`<span class="d-neu">Nuevo</span> respecto de los ${R} días anteriores`;
+  const d=(a-b)/b*100;if(Math.abs(d)<.5)return`<span class="d-flat">Igual que los ${R} días anteriores</span>`;
+  return `<span class="d-neu">${d>0?"▲":"▼"} ${fmt(Math.abs(d),0)} %</span> vs. ${R} días anteriores`;
+}
+function pintarKpis(){
+  const R=UI.range,ds=dias(R),{desde}=rangoActual(),prevDesde=desde-R*DAY;
+  const act=regsEntre(desde,Date.now()+1),prev=regsEntre(prevDesde,desde);
+  const porDia=new Map(ds.map(d=>[d.toDateString(),{n:0,kg:0,dep:0,ok:0}]));
+  act.forEach(r=>{const o=porDia.get(new Date(r.creado).toDateString());if(!o)return;o.n++;o.kg+=kgOf(r);if(!r.via_operador){o.dep++;if(r.intentos===1)o.ok++}});
+  const serie=[...porDia.values()];
+  const accDe=rs=>{const d=rs.filter(r=>!r.via_operador);return d.length?d.filter(r=>r.intentos===1).length/d.length*100:null};
+  const kgA=act.reduce((a,r)=>a+kgOf(r),0),kgP=prev.reduce((a,r)=>a+kgOf(r),0);
+  const accA=accDe(act),accP=accDe(prev);
+  const K=k=>document.querySelector(`.d-kpi[data-k="${k}"]`);
+  const set=(k,v,dec,u,dHtml,vis)=>{const el=K(k);contar(el.querySelector('[data-f="v"]'),v,dec);el.querySelector('[data-f="u"]').textContent=u;el.querySelector('[data-f="d"]').innerHTML=dHtml;const vv=el.querySelector('[data-f="vis"]');if(vis!=null){vv.innerHTML=vis;vv.classList.toggle("dibuja",UI.anim)}};
+  set("regs",act.length,0,`en ${R} días`,deltaHtml(act.length,prev.length),spark(serie.map(o=>o.n),"var(--pla)"));
+  set("kg",kgA,1,"kg",deltaHtml(kgA,kgP),spark(serie.map(o=>o.kg),"var(--las)"));
+  let last=null;const accSerie=serie.map(o=>{if(o.dep){last=o.ok/o.dep*100}return last==null?0:last});
+  set("acc",accA==null?100:accA,0,"%",accA==null?`<span class="d-flat">Sin depósitos en este período</span>`:deltaHtml(accA,accP,{puntos:true,bueno:true}),spark(accSerie,"var(--ok)"));
+  const toPick=IDS.filter(id=>pctOf(id)>=80).length;
+  set("pick",toPick,0,"de 4",toPick?`<span class="${IDS.some(id=>pctOf(id)>=95)?"d-bad":"d-neu"}">${IDS.filter(id=>pctOf(id)>=80).map(id=>`${id} al ${fmt(pctOf(id),0)} %`).join(", ")}</span>`:`<span class="d-good">Todos con espacio</span>`,
+    `<div class="d-dots">${IDS.map(id=>{const k=statusOf(pctOf(id)).k;return `<span data-k="${k}" title="Contenedor ${id}: ${fmt(pctOf(id),0)} %"><i style="height:${Math.max(4,pctOf(id))}%;background:${BINS[id].hex}"></i><b>${id}</b></span>`}).join("")}</div>`);
+}
 
-Alertas.onRetiro=id=>accion("registrar_retiro",{p_contenedor:id},`Retiro del contenedor ${id} registrado.`);
+/* Gráfico: residuo por día (barras apiladas) */
+function pintarDias(){
+  const R=UI.range,ds=dias(R),W=720,H=240,pl=42,pr=6,pt=14,pb=28,iw=W-pl-pr,ih=H-pt-pb;
+  const by=new Map(ds.map(d=>[d.toDateString(),{A:0,B:0,C:0,D:0}]));
+  S.regs.forEach(r=>{const o=by.get(new Date(r.creado).toDateString());if(o)o[r.contenedor]=(o[r.contenedor]||0)+kgOf(r)});
+  const rows=ds.map(d=>{const o=by.get(d.toDateString());return {d,o,t:IDS.reduce((a,i)=>a+o[i],0)}});
+  const max=nice(Math.max(...rows.map(r=>r.t)));
+  const el=$("#ch-dias");
+  if(!rows.some(r=>r.t>0)){el.innerHTML=`<div class="d-chart-empty">Todavía no hay registros en los últimos ${R} días. Cuando alguien escanee el QR, aparecerán aquí.</div>`;return}
+  const step=iw/R,bw=Math.min(34,step*.64),y=v=>pt+ih-(v/max)*ih,cada=R<=7?1:R<=14?2:5;
+  let g=`<svg viewBox="0 0 ${W} ${H}" class="d-svg" role="img" aria-label="Kilos de residuo por día en los últimos ${R} días">`;
+  [0,.5,1].forEach(k=>{const v=max*k,yy=y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" class="d-grid-l"/><text x="${pl-8}" y="${yy+4}" text-anchor="end" class="d-ax">${fmt(v,v<2?1:0)}</text>`});
+  rows.forEach((r,i)=>{
+    const x=pl+i*step+(step-bw)/2;let acc=0,seg="";
+    IDS.forEach(id=>{const v=r.o[id];if(v<=0)return;const y1=y(acc+v),h=y(acc)-y1;seg+=`<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0,h-(acc>0?1:0))}" rx="2.5" fill="${BINS[id].hex}"/>`;acc+=v});
+    const det=IDS.filter(id=>r.o[id]>0).map(id=>`${id} ${BINS[id].name}: ${fmt(r.o[id],2)} kg`).join("<br>");
+    const hoy=i===R-1;
+    g+=`<g class="d-bar" style="--i:${i}" data-tip="<b>${hoy?"Hoy":r.d.toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"short"})}</b><br>${r.t>0?`${fmt(r.t,2)} kg en total<br>${det}`:"Sin registros"}"><rect x="${pl+i*step}" y="${pt}" width="${step}" height="${ih}" class="d-hit"/>${seg}</g>`;
+    if(i%cada===(R-1)%cada)g+=`<text x="${pl+i*step+step/2}" y="${H-8}" text-anchor="middle" class="d-ax${hoy?" d-ax-hoy":""}">${hoy?"Hoy":R<=7?r.d.toLocaleDateString("es-CL",{weekday:"short"}).replace(".",""):fechaCorta(r.d)}</text>`;
+  });
+  el.innerHTML=g+"</svg>";el.classList.toggle("anim",UI.anim);
+}
+/* Gráfico: por material (dona) */
+function pintarMateriales(){
+  const {desde}=rangoActual(),rs=regsEntre(desde,Date.now()+1);
+  const data=MATERIALS.map(m=>({m,kg:rs.filter(r=>r.material===m.key).reduce((a,r)=>a+kgOf(r),0),n:rs.filter(r=>r.material===m.key).length}));
+  const tot=data.reduce((a,d)=>a+d.kg,0);
+  $("#ch-mat-sub").textContent=`Últimos ${UI.range} días, en kilos`;
+  const r=54,C=2*Math.PI*r;let off=0,arcs="";
+  data.forEach((d,i)=>{if(!d.kg)return;const len=d.kg/tot*C,gap=data.filter(x=>x.kg).length>1?2:0;
+    arcs+=`<circle class="d-arc" style="--C:${C.toFixed(1)};--i:${i}" cx="70" cy="70" r="${r}" fill="none" stroke="${BINS[d.m.bin].hex}" stroke-width="20" stroke-dasharray="${Math.max(0,len-gap).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" data-tip="<b>${d.m.label}</b><br>${fmt(d.kg,2)} kg, ${fmt(d.kg/tot*100,0)} %<br>${d.n} registro${d.n===1?"":"s"}"/>`;off+=len});
+  const el=$("#ch-mat");
+  el.innerHTML=`<div class="d-donut"><svg viewBox="0 0 140 140" role="img" aria-label="Distribución por material">
+      <circle cx="70" cy="70" r="${r}" fill="none" stroke="var(--line)" stroke-width="20"/>
+      <g transform="rotate(-90 70 70)">${arcs}</g></svg>
+      <div class="d-donut-c"><b id="mat-tot">${fmt(tot,1)}</b><small>kg</small></div></div>
+    <ul class="d-mat-list">${data.map(d=>`<li><i style="background:${BINS[d.m.bin].hex}"></i><span>${d.m.label}</span><b>${fmt(d.kg,1)} kg</b><small>${tot?fmt(d.kg/tot*100,0):0} %</small><span class="d-mat-bar"><span style="width:${tot?d.kg/tot*100:0}%;background:${BINS[d.m.bin].hex}"></span></span></li>`).join("")}</ul>`;
+  el.classList.toggle("anim",UI.anim);
+}
+/* Gráfico: mapa de calor día × hora */
+function pintarHeat(){
+  const {desde}=rangoActual(),rs=regsEntre(desde,Date.now()+1);
+  const H0=8,H1=21,cols=H1-H0+1,dn=["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"],dl=["lunes","martes","miércoles","jueves","viernes","sábado","domingo"];
+  const m=Array.from({length:7},()=>Array(cols).fill(0));let fuera=0;
+  rs.forEach(r=>{const d=new Date(r.creado),h=d.getHours(),row=(d.getDay()+6)%7;if(h<H0||h>H1){fuera++;return}m[row][h-H0]++});
+  const max=Math.max(1,...m.flat());
+  const W=720,pl=38,pt=4,cw=(W-pl)/cols,ch=24,H=pt+7*ch+22;
+  let g=`<svg viewBox="0 0 ${W} ${H}" class="d-svg" role="img" aria-label="Registros por día de la semana y hora">`;
+  m.forEach((row,i)=>{g+=`<text x="${pl-8}" y="${pt+i*ch+ch/2+4}" text-anchor="end" class="d-ax">${dn[i]}</text>`;
+    row.forEach((v,j)=>{const op=v?(.18+.82*v/max):1;g+=`<rect class="d-cell" style="--j:${j}" x="${pl+j*cw+1.5}" y="${pt+i*ch+1.5}" width="${cw-3}" height="${ch-3}" rx="4" fill="${v?"var(--ok)":"var(--surface-2)"}" fill-opacity="${op.toFixed(2)}" data-tip="<b>${dl[i]}, ${H0+j}:00 a ${H0+j}:59</b><br>${v} registro${v===1?"":"s"}"/>`})});
+  for(let j=0;j<cols;j+=2)g+=`<text x="${pl+j*cw+cw/2}" y="${H-6}" text-anchor="middle" class="d-ax">${H0+j}h</text>`;
+  const el=$("#ch-heat");el.innerHTML=g+"</svg>"+(fuera?`<p class="d-foot">${fuera} registro${fuera===1?"":"s"} fuera del horario de 8 a 22 h no aparece${fuera===1?"":"n"} en el mapa.</p>`:"");
+  el.classList.toggle("anim",UI.anim);
+}
+/* Actividad */
+function pintarFeed(){
+  const items=[
+    ...S.regs.slice(0,16).map(r=>({k:"r"+r.id,ts:r.creado,h:()=>{const b=BINS[r.contenedor]||BINS.A;return `<li class="d-fi" data-reg="${esc(r.id)}" data-k="r${esc(r.id)}"><span class="d-fi-ic" style="background:${b.hex}">${esc(r.contenedor)}</span><span class="d-fi-t"><b>${r.estimado?"≈ ":""}${fmt(r.gramos,0)} g de ${esc(matLabel(r))}</b><small>${esc(r.origen)}, ${esc(r.maquina)}${r.intentos>1&&!r.via_operador?`, ${r.intentos} intentos`:""}${r.via_operador?", entregado al operador":""}</small></span><time datetime="${r.creado}">${ago(r.creado)}</time></li>`}})),
+    ...S.alerts.slice(0,12).map(a=>({k:"a"+a.id,ts:a.creado,h:()=>`<li class="d-fi d-fi-${a.nivel}" data-k="a${a.id}"><span class="d-fi-ic d-fi-al">!</span><span class="d-fi-t"><b>${a.nivel==="full"?"Listo para retiro":"Zona amarilla"}</b><small>${esc(a.texto)}</small></span><time datetime="${a.creado}">${ago(a.creado)}</time></li>`})),
+    ...S.pickups.slice(0,12).map(p=>({k:"p"+p.id,ts:p.creado,h:()=>`<li class="d-fi d-fi-ret" data-k="p${p.id}"><span class="d-fi-ic d-fi-rt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="d-fi-t"><b>Retiro del contenedor ${esc(p.contenedor)}</b><small>${fmt(p.kg)} kg, al ${fmt(p.pct,0)} %. Gestor: ${esc(p.gestor)}</small></span><time datetime="${p.creado}">${ago(p.creado)}</time></li>`}))
+  ].sort((a,b)=>new Date(b.ts)-new Date(a.ts)).slice(0,14);
+  const ul=$("#d-feed");
+  if(!items.length){ul.innerHTML=`<li class="empty">Sin actividad todavía. Los registros por QR aparecerán aquí al instante.</li>`;UI.visto=new Set();return}
+  const nuevos=UI.visto?items.filter(i=>!UI.visto.has(i.k)).map(i=>i.k):[];
+  UI.visto=new Set(items.map(i=>i.k));
+  ul.innerHTML=items.map(i=>i.h()).join("");
+  nuevos.forEach(k=>{const li=ul.querySelector(`[data-k="${k}"]`);if(li)li.classList.add("entra")});
+}
+/* Tabla */
+function filasTabla(){
+  const {desde}=rangoActual();let rs=regsEntre(desde,Date.now()+1);
+  if(UI.fbin!=="all")rs=rs.filter(r=>r.contenedor===UI.fbin);
+  if(UI.q.trim()){const q=norm(UI.q.trim());rs=rs.filter(r=>norm([matLabel(r),(matOf(r.material)||{}).label,r.origen,r.maquina].join(" ")).includes(q))}
+  return rs;
+}
+function pintarTabla(){
+  const rs=filasTabla(),vis=rs.slice(0,UI.rows);
+  $("#tbl-sub").textContent=`${rs.length} registro${rs.length===1?"":"s"} en los últimos ${UI.range} días${UI.fbin!=="all"?`, contenedor ${UI.fbin}`:""}${UI.q.trim()?`, con “${UI.q.trim()}”`:""}`;
+  $("#tbl-body").innerHTML=vis.map(r=>{const b=BINS[r.contenedor]||BINS.A;return `<tr data-reg="${esc(r.id)}"><td>${dayTime(r.creado)}</td><td><span class="mini" style="background:${b.hex}">${esc(r.contenedor)}</span></td><td>${esc((matOf(r.material)||{}).label||r.material)}${r.submaterial?", "+esc(r.submaterial):""}</td><td>${esc(r.origen)}</td><td>${esc(r.maquina)}</td><td class="num">${r.estimado?"≈ ":""}${fmt(r.gramos,0)} g</td><td class="num">${r.via_operador?"Operador":`<span class="d-int${r.intentos>1?" mal":""}">${fmt(r.intentos,0)}</span>`}</td></tr>`}).join("");
+  const em=$("#tbl-empty");em.hidden=rs.length>0;
+  em.textContent=UI.q.trim()||UI.fbin!=="all"?"Ningún registro coincide con el filtro. Prueba con otra palabra o elige Todos.":"Aún no hay registros en este período. Escanea el QR de la estación para hacer el primero.";
+  const mb=$("#tbl-more");mb.hidden=rs.length<=UI.rows;mb.textContent=`Ver más registros (${rs.length-UI.rows} restantes)`;
+}
+
+/* ---------- Detalle de un contenedor (panel lateral) ---------- */
+function curvaSvg(id){
+  const b=S.bins[id],p=pctOf(id),now=Date.now();
+  const ret=S.pickups.find(x=>x.contenedor===id);
+  const oldest=S.regs.length?new Date(S.regs[S.regs.length-1].creado).getTime():now-14*DAY;
+  let t0=ret?new Date(ret.creado).getTime():Math.max(oldest,now-30*DAY);
+  const rs=S.regs.filter(r=>r.contenedor===id&&new Date(r.creado).getTime()>=t0).sort((a,c)=>new Date(a.creado)-new Date(c.creado));
+  if(!ret&&rs.length)t0=Math.min(t0,new Date(rs[0].creado).getTime()-DAY/4);
+  if(now-t0<DAY/2)t0=now-DAY/2;
+  const m=S.mats.find(x=>x.contenedor===id),rate=Math.max(100/Number(b.capacidad_kg||1),m?Number(m.litros_por_kg)/Number(b.capacidad_l||1)*100:0);
+  const sum=rs.reduce((a,r)=>a+kgOf(r)*rate,0),base=BINS[id].physical&&ret?0:Math.max(0,Math.min(p,p-sum));
+  const pts=[[t0,base]];let acc=base;rs.forEach(r=>{acc=Math.min(100,acc+kgOf(r)*rate);pts.push([new Date(r.creado).getTime(),acc])});pts.push([now,p]);
+  const pr=Alertas.pronostico(id,S),span=now-t0,tEnd=now+span*.45;
+  const W=440,H=180,pl=30,pr2=10,pt=10,pb=24,iw=W-pl-pr2,ih=H-pt-pb;
+  const X=t=>pl+(t-t0)/(tEnd-t0)*iw,Y=v=>pt+ih-v/100*ih;
+  const line=pts.map(([t,v])=>`${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(" L");
+  let proj="",projTxt="";
+  if(p<95&&pr.dias!=null&&pr.dias>0){
+    const tf=now+pr.dias*DAY,te=Math.min(tf,tEnd),ve=p+(95-p)*Math.min(1,(te-now)/(tf-now));
+    proj=`<path d="M${X(now)},${Y(p)} L${X(te)},${Y(ve)}" class="d-proj"/>`;
+    if(tf<=tEnd){proj+=`<circle cx="${X(tf)}" cy="${Y(95)}" r="4" fill="var(--danger)"/>`;projTxt=`<text x="${Math.min(X(tf),W-pr2-2)}" y="${Y(95)-8}" text-anchor="end" class="d-ax d-ax-proj">≈ ${fechaCorta(tf)}</text>`}
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" class="d-svg d-curva" role="img" aria-label="Curva de llenado estimada del contenedor ${id}">
+    ${[0,50,100].map(v=>`<line x1="${pl}" x2="${W-pr2}" y1="${Y(v)}" y2="${Y(v)}" class="d-grid-l"/><text x="${pl-6}" y="${Y(v)+4}" text-anchor="end" class="d-ax">${v}</text>`).join("")}
+    <line x1="${pl}" x2="${W-pr2}" y1="${Y(80)}" y2="${Y(80)}" class="d-th-l warn"/><line x1="${pl}" x2="${W-pr2}" y1="${Y(95)}" y2="${Y(95)}" class="d-th-l full"/>
+    <path d="M${X(t0)},${Y(0)} L${line} L${X(now)},${Y(0)} Z" fill="${BINS[id].hex}" opacity=".14"/>
+    <path d="M${line}" class="d-curva-l" pathLength="100" stroke="${BINS[id].hex}"/>
+    ${proj}${projTxt}
+    <line x1="${X(now)}" x2="${X(now)}" y1="${pt}" y2="${pt+ih}" class="d-hoy-l"/>
+    <circle cx="${X(now)}" cy="${Y(p)}" r="5" fill="${BINS[id].hex}" stroke="var(--surface)" stroke-width="2"/>
+    <text x="${pl}" y="${H-6}" class="d-ax">${ret?"Último retiro, ":""}${fechaCorta(t0)}</text>
+    <text x="${X(now)}" y="${H-6}" text-anchor="middle" class="d-ax d-ax-hoy">Hoy</text>
+  </svg>`;
+}
+let sliderVal=null;
+function pintarDrawer(){
+  const id=UI.drawer,b=S.bins[id],B=BINS[id];if(!b)return;
+  const act=document.activeElement,fid=act&&$("#drawer").contains(act)?act.id:null;
+  if(UI.holding||fid==="sim-range")return;
+  const p=pctOf(id),st=statusOf(p),pr=Alertas.pronostico(id,S),se=sensorEstado(b);
+  const mesN=S.regs.filter(r=>r.contenedor===id&&new Date(r.creado).getMonth()===new Date().getMonth()).length;
+  const ret=S.pickups.find(x=>x.contenedor===id);
+  if(B.physical&&sliderVal==null)sliderVal=Math.round(Number(b.sensor_pct||0));
+  const recientes=S.regs.filter(r=>r.contenedor===id).slice(0,6);
+  $("#drawer-in").innerHTML=`
+    <header class="dr-head" style="--bin:${B.hex}">
+      <span class="dr-id">${id}</span>
+      <div><h2 id="dr-t">${esc(b.nombre)}</h2><p>${esc(b.ubicacion)}</p></div>
+      <button type="button" class="d-icon solo" id="dr-close" aria-label="Cerrar detalle">${IC.x}</button>
+    </header>
+    <div class="dr-body">
+      <div class="dr-hero" data-st="${st.k}" style="--bin:${B.hex}">
+        <div class="dr-bin">${binSvg(id,"dr")}</div>
+        <div><div class="dr-pct"><b id="dr-pct">${fmt(p,0)}</b><small>% lleno</small></div>
+          <p class="dr-badges"><span class="badge b-${st.k}"><i></i>${st.t}</span>${B.physical?`<span class="badge ${se.k==="on"?"b-ok":"b-off"}"><i></i>${se.t}</span>`:`<span class="badge b-off"><i></i>Maqueta</span>`}</p>
+          <p class="dr-prono">${esc(pr.t)}</p></div>
+      </div>
+      <section class="dr-sec"><h3>Curva de llenado</h3><p class="dr-note">Desde el último retiro, estimada con los registros. La línea punteada proyecta el ritmo de esta semana.</p><div class="dr-curva">${curvaSvg(id)}</div></section>
+      ${B.physical?`<section class="dr-sec"><h3>Sensor ultrasónico</h3>
+        <p class="dr-note">${b.sensor_fuente==="esp32"?`Última medición ${ago(b.sensor_ts)}${b.sensor_dist!=null?`, a ${fmt(b.sensor_dist)} cm de la superficie`:""}.`:b.sensor_ts?`Nivel puesto con la lectura de prueba ${ago(b.sensor_ts)}.`:"El ESP32 todavía no envía lecturas."}</p>
+        <div class="dr-sim"><label for="sim-range">Lectura de prueba</label>
+          <input type="range" id="sim-range" min="0" max="100" step="1" value="${sliderVal}" style="--v:${sliderVal}%">
+          <output id="sim-val" for="sim-range">${sliderVal} %</output>
+          <button type="button" class="btn" id="sim-send">Enviar lectura</button></div>
+        <p class="dr-note">Úsala en la demo: con 85 % verás la alerta amarilla y con 96 % la roja.</p></section>`:""}
+      <section class="dr-sec"><h3>Retiro</h3>
+        <button type="button" class="d-hold" id="dr-hold" data-hold="${id}" ${p<=0&&!b.kg?"disabled":""}><span class="d-hold-fill" aria-hidden="true"></span><span class="d-hold-t">Mantén presionado para registrar el retiro</span></button>
+        <p class="dr-note">Guarda ${fmt(b.kg)} kg al ${fmt(p,0)} % y deja el contenedor en cero. Gestor: ${esc(b.gestor)}.${ret?` Último retiro: ${dayTime(ret.creado)}`:""}</p></section>
+      <section class="dr-sec"><h3>Datos</h3><dl class="dr-dl">
+        <div><dt>Capacidad</dt><dd>${fmt(b.capacidad_kg,0)} kg, ${fmt(b.capacidad_l,0)} L</dd></div>
+        <div><dt>Acumulado</dt><dd>${fmt(b.kg)} kg</dd></div>
+        <div><dt>Registros este mes</dt><dd>${mesN}</dd></div>
+        <div><dt>Tipo</dt><dd>${B.physical?"Físico con sensor":"Maqueta con QR"}${B.operator?", solo operador":""}</dd></div></dl></section>
+      <section class="dr-sec"><h3>Últimos registros</h3>${recientes.length?`<ul class="d-feed dr-feed">${recientes.map(r=>`<li class="d-fi" data-reg="${esc(r.id)}"><span class="d-fi-ic" style="background:${B.hex}">${id}</span><span class="d-fi-t"><b>${r.estimado?"≈ ":""}${fmt(r.gramos,0)} g de ${esc(matLabel(r))}</b><small>${esc(r.origen)}, ${esc(r.maquina)}</small></span><time>${ago(r.creado)}</time></li>`).join("")}</ul>`:`<p class="empty">Sin registros todavía.</p>`}</section>
+    </div>`;
+  setNivel($("#drawer"),p);
+  if(fid&&document.getElementById(fid))document.getElementById(fid).focus();
+}
+let drawerOrigen=null;
+function abrirDrawer(id){
+  if(!BINS[id])return;
+  const nuevo=UI.drawer!==id;UI.drawer=id;if(nuevo)sliderVal=null;
+  drawerOrigen=document.activeElement;
+  const d=$("#drawer");
+  pintarDrawer();
+  const g=d.querySelector(".d-lvl");if(g&&!reduce()){const p=pctOf(id);g.style.transform=`translateY(${BIN_H}px)`;requestAnimationFrame(()=>requestAnimationFrame(()=>setNivel(d,p)))}
+  d.removeAttribute("inert");d.setAttribute("aria-hidden","false");d.classList.add("abierto");
+  const s=$("#scrim");s.hidden=false;requestAnimationFrame(()=>s.classList.add("on"));
+  document.documentElement.classList.add("con-drawer");
+  setTimeout(()=>{const c=$("#dr-close");if(c)c.focus()},60);
+}
+function cerrarDrawer(silencio){
+  if(!UI.drawer&&!silencio)return;
+  UI.drawer=null;const d=$("#drawer");
+  d.classList.remove("abierto");d.setAttribute("aria-hidden","true");d.setAttribute("inert","");
+  const s=$("#scrim");s.classList.remove("on");setTimeout(()=>{if(!UI.drawer)s.hidden=true},300);
+  document.documentElement.classList.remove("con-drawer");
+  if(!silencio&&drawerOrigen&&document.contains(drawerOrigen))drawerOrigen.focus();
+}
+$("#scrim").addEventListener("click",()=>cerrarDrawer());
+
+/* Botón de mantener presionado */
+let holdT=null;
+function holdIni(btn){if(btn.disabled||holdT)return;UI.holding=true;btn.classList.add("holding");btn.querySelector(".d-hold-t").textContent="Sigue presionando…";
+  holdT=setTimeout(async()=>{holdT=null;btn.classList.remove("holding");btn.classList.add("ok");btn.querySelector(".d-hold-t").textContent="Registrando retiro…";
+    if(navigator.vibrate)navigator.vibrate(60);
+    const id=btn.dataset.hold;UI.holding=false;
+    await accion("registrar_retiro",{p_contenedor:id},`Retiro del contenedor ${id} registrado.`);
+  },reduce()?600:1300)}
+function holdFin(btn){if(!holdT)return;clearTimeout(holdT);holdT=null;UI.holding=false;btn.classList.remove("holding");btn.querySelector(".d-hold-t").textContent="Mantén presionado para registrar el retiro"}
+document.addEventListener("pointerdown",e=>{const b=e.target.closest(".d-hold");if(b){e.preventDefault();holdIni(b)}});
+["pointerup","pointercancel"].forEach(ev=>document.addEventListener(ev,()=>{const b=$("#dr-hold");if(b)holdFin(b)}));
+document.addEventListener("pointerout",e=>{const b=e.target.closest&&e.target.closest(".d-hold");if(b&&!b.contains(e.relatedTarget))holdFin(b)});
+document.addEventListener("keydown",e=>{const b=e.target.closest&&e.target.closest(".d-hold");if(b&&(e.key===" "||e.key==="Enter")){e.preventDefault();if(!e.repeat)holdIni(b)}});
+document.addEventListener("keyup",e=>{const b=e.target.closest&&e.target.closest(".d-hold");if(b&&(e.key===" "||e.key==="Enter"))holdFin(b)});
+
+/* ---------- Interacción ---------- */
+document.addEventListener("click",e=>{
+  const o=e.target.closest("[data-open]");if(o){abrirDrawer(o.dataset.open);return}
+  if(e.target.closest("#dr-close")){cerrarDrawer();return}
+  const rg=e.target.closest("[data-rango]");
+  if(rg){const n=Number(rg.dataset.rango);if(n!==UI.range){UI.range=n;UI.rows=25;const seg=rg.parentElement;seg.style.setProperty("--i",[7,14,30].indexOf(n));seg.querySelectorAll("button").forEach(b=>b.setAttribute("aria-checked",String(b===rg)));UI.anim=true;
+    pintarKpis();pintarDias();pintarMateriales();pintarHeat();pintarTabla();UI.anim=false}return}
+  const fb=e.target.closest("[data-fbin]");
+  if(fb){UI.fbin=fb.dataset.fbin;UI.rows=25;document.querySelectorAll("[data-fbin]").forEach(b=>b.setAttribute("aria-pressed",String(b===fb)));pintarTabla();return}
+  if(e.target.closest("#tbl-more")){UI.rows+=25;pintarTabla();return}
+  const ss=e.target.closest("#sim-send");
+  if(ss){const v=Number($("#sim-range").value);sliderVal=v;ss.disabled=true;ss.textContent="Enviando…";accion("lectura_prueba",{p_pct:v},`Lectura de prueba enviada: ${v} %.`);return}
+});
+document.addEventListener("input",e=>{
+  if(e.target.id==="tbl-q"){UI.q=e.target.value;UI.rows=25;pintarTabla()}
+  if(e.target.id==="sim-range"){sliderVal=Number(e.target.value);e.target.style.setProperty("--v",sliderVal+"%");const v=$("#sim-val");if(v)v.textContent=sliderVal+" %";
+    const d=$("#drawer");setNivel(d,sliderVal);const pc=$("#dr-pct");if(pc)pc.textContent=sliderVal}
+});
+document.addEventListener("change",e=>{if(e.target.id==="sim-range")e.target.blur()});
+document.addEventListener("keydown",e=>{
+  if(document.querySelector(".alerta"))return;
+  if(e.key==="Escape"&&UI.drawer){e.preventDefault();cerrarDrawer();return}
+  if(e.key==="Tab"&&UI.drawer){const f=[...$("#drawer").querySelectorAll("button:not([disabled]),input,a[href]")];if(!f.length)return;const i=f.indexOf(document.activeElement);
+    if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&i===f.length-1){e.preventDefault();f[0].focus()}return}
+  const tag=(e.target.tagName||"").toLowerCase();if(tag==="input"||tag==="textarea"||e.metaKey||e.ctrlKey||e.altKey||!UI.montado)return;
+  const k=e.key.toUpperCase();if(IDS.includes(k)){e.preventDefault();abrirDrawer(k)}
+});
+
+/* Tooltip de los gráficos */
+const tip=$("#tip");
+document.addEventListener("pointerover",e=>{const t=e.target.closest&&e.target.closest("[data-tip]");if(!t){tip.hidden=true;return}tip.innerHTML=t.dataset.tip;tip.hidden=false});
+document.addEventListener("pointermove",e=>{if(tip.hidden)return;const w=tip.offsetWidth,h=tip.offsetHeight;let x=e.clientX+14,y=e.clientY-h-12;if(x+w>innerWidth-8)x=e.clientX-w-14;if(y<8)y=e.clientY+18;tip.style.transform=`translate(${x}px,${y}px)`});
+document.addEventListener("scroll",()=>{tip.hidden=true},{passive:true});
+
+setInterval(()=>{if(!UI.montado||$("#logout").hidden)return;pintarSub()},5000);
+setInterval(()=>{if(UI.montado&&!$("#logout").hidden&&!UI.holding)refrescar()},20000);
+
 if(sb){
-  sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_OUT")renderLogin()});
+  sb.auth.onAuthStateChange(ev=>{if(ev==="SIGNED_OUT")renderLogin()});
   iniciar();
 }
 </script>
