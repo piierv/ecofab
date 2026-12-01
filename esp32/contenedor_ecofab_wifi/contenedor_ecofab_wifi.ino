@@ -25,8 +25,8 @@
 
 // ---------- WiFi y Supabase (AJUSTAR) ----------
 const bool ENVIAR_A_SUPABASE = true;    // false = funciona solo, sin internet
-const char* WIFI_SSID    = "NOMBRE-DE-TU-RED";  // usa el hotspot del celular (2,4 GHz)
-const char* WIFI_PASS    = "CLAVE-DE-TU-RED";
+const char* WIFI_SSID    = "Iphone de Piero";  // usa el hotspot del celular (2,4 GHz)
+const char* WIFI_PASS    = "12345678910";
 const char* SUPABASE_URL = "https://tfdieimrrfsjumhtrpei.supabase.co";
 const char* SUPABASE_KEY = "sb_publishable_HFP-NPiOUCdYmrCV1HgNmA_GHOYwkvy";  // la misma de config.js
 const char* DISPOSITIVO  = "esp32-d";
