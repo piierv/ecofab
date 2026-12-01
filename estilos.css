@@ -2,10 +2,11 @@
   color-scheme: light;
   --bg:#EDF1EF; --surface:#FFFFFF; --surface-2:#F5F8F7; --ink:#17262A; --ink-2:#51625F; --ink-3:#7A8A87;
   --line:#D6DFDC; --line-2:#C3CFCB;
-  --pla:#2563C9; --pla-soft:#E3ECFA;
+  --pla:#3E9B2F; --pla-soft:#E3F2DF;
   --cur:#C98A06; --cur-soft:#FBF0D6;
   --liq:#B92B4B; --liq-soft:#F8E1E6;
-  --las:#7A5A30; --las-soft:#F1E8DB;
+  --las:#2563C9; --las-soft:#E3ECFA;
+  --focus:#2563C9; --info-soft:#E3ECFA;
   --ok:#2C8452; --ok-soft:#DFF1E6; --warn:#B86E00; --warn-soft:#FCEBD0; --danger:#B4233C; --danger-soft:#F9DFE3;
   --display:"Archivo", "Helvetica Neue", Arial, sans-serif;
   --body:"Public Sans", "Segoe UI", Roboto, Arial, sans-serif;
@@ -18,8 +19,8 @@
     color-scheme: dark;
     --bg:#0E1618; --surface:#152024; --surface-2:#1B282D; --ink:#E5EEEC; --ink-2:#A3B4B1; --ink-3:#7D8F8C;
     --line:#26363B; --line-2:#344950;
-    --pla:#6A9CF2; --pla-soft:#1B2B47; --cur:#EBB441; --cur-soft:#3A2E12;
-    --liq:#EB6A85; --liq-soft:#3D1A23; --las:#C29A64; --las-soft:#33281A;
+    --pla:#6CCB5A; --pla-soft:#1C3317; --cur:#EBB441; --cur-soft:#3A2E12;
+    --liq:#EB6A85; --liq-soft:#3D1A23; --las:#6A9CF2; --las-soft:#1B2B47; --focus:#6A9CF2; --info-soft:#1B2B47;
     --ok:#5BC48A; --ok-soft:#163324; --warn:#F0A43A; --warn-soft:#3A2A10; --danger:#EF6F86; --danger-soft:#3E1821;
   }
 }
@@ -27,8 +28,8 @@
   color-scheme: dark;
   --bg:#0E1618; --surface:#152024; --surface-2:#1B282D; --ink:#E5EEEC; --ink-2:#A3B4B1; --ink-3:#7D8F8C;
   --line:#26363B; --line-2:#344950;
-  --pla:#6A9CF2; --pla-soft:#1B2B47; --cur:#EBB441; --cur-soft:#3A2E12;
-  --liq:#EB6A85; --liq-soft:#3D1A23; --las:#C29A64; --las-soft:#33281A;
+  --pla:#6CCB5A; --pla-soft:#1C3317; --cur:#EBB441; --cur-soft:#3A2E12;
+  --liq:#EB6A85; --liq-soft:#3D1A23; --las:#6A9CF2; --las-soft:#1B2B47; --focus:#6A9CF2; --info-soft:#1B2B47;
   --ok:#5BC48A; --ok-soft:#163324; --warn:#F0A43A; --warn-soft:#3A2A10; --danger:#EF6F86; --danger-soft:#3E1821;
 }
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
@@ -37,7 +38,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);-w
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
-:focus-visible{outline:3px solid var(--pla);outline-offset:2px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 h1,h2,h3{font-family:var(--display);font-stretch:88%;margin:0;line-height:1.15;letter-spacing:-.01em}
 
 /* Header */
@@ -104,7 +105,7 @@ select,input[type=text],input[inputmode]{width:100%;border:1px solid var(--line-
 .summary span{color:var(--ink-2)}
 .summary b{text-align:right}
 .note{border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px}
-.note.info{background:var(--pla-soft)}
+.note.info{background:var(--info-soft)}
 .note.danger{background:var(--danger-soft)}
 .note.ok{background:var(--ok-soft)}
 .scan{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:1/1;margin-bottom:12px}

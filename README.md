@@ -20,6 +20,9 @@
    ```
 6. Copia la URL del proyecto y la clave anon o publishable (Project Settings > API) en `config.js`.
 
+**Si ya habías ejecutado el esquema antes:** ejecuta también `supabase/migracion_nivel_prueba.sql` una vez en el SQL Editor.
+Agrega el nivel de prueba fijo para las maquetas. Si instalas desde cero, `esquema.sql` ya lo incluye.
+
 ## 2. Vercel
 
 1. Sube esta carpeta a un repositorio de GitHub (sin la carpeta `esp32` si prefieres).
@@ -31,12 +34,22 @@
 Abre `esp32/contenedor_ecofab_wifi/contenedor_ecofab_wifi.ino` y completa WiFi (2,4 GHz), URL y clave de Supabase,
 y el mismo token del paso 1.1. El sensor está en el **contenedor D (cortadora láser)**: en el código, `ID_CONTENEDOR = "D"` y
 `DISPOSITIVO = "esp32-d"`. El panel mostrará "Sensor en línea" cuando lleguen lecturas.
+
+**Importante:** `TOKEN_SENSOR` en el `.ino` debe ser exactamente el mismo texto que pusiste en lugar de `CAMBIA-ESTE-TOKEN` en el esquema SQL.
+Si no coinciden, Supabase rechaza las lecturas y la pantalla del contenedor alterna con "Panel: token mal".
+Si ya ejecutaste el esquema y no recuerdas el token, define uno nuevo en Supabase y pon el mismo en el `.ino`:
+```sql
+update public.dispositivos
+   set token_sha256 = encode(sha256(convert_to('TU-TOKEN-NUEVO', 'UTF8')), 'hex')
+ where id = 'esp32-d';
+```
 Para cambiar el contenedor con sensor en la página, edita `SENSOR_ID` en `comun.js`.
 
 ## Panel de gestión (dashboard)
 
 - **Estante de contenedores:** los 4 contenedores se llenan con animación al abrir el panel. La superficie se agita en zona amarilla y más rápido en zona roja.
 - **Detalle de cada contenedor:** al tocarlo (o con las teclas A, B, C y D) se abre un panel lateral con la curva de llenado desde el último retiro, la proyección hasta el 95 %, el sensor y la lectura de prueba.
+- **Nivel de prueba para maquetas (A, B y C):** en el detalle de cada maqueta puedes fijar un porcentaje. Se mantiene aunque lleguen registros, hasta que toques "Volver al nivel real" o registres un retiro. Los registros siguen sumando kilos mientras tanto.
 - **Retiro seguro:** el retiro se registra manteniendo presionado el botón, para evitar retiros por error.
 - **Indicadores** con comparación contra el período anterior (7, 14 o 30 días) y minigráficos.
 - **Gráficos:** residuo por día por contenedor, distribución por material y mapa de calor por día y hora. Pasa el cursor para ver el detalle.

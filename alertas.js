@@ -24,7 +24,8 @@ const Alertas = (() => {
     return Math.max(porPeso, porVol);
   }
   function pronostico(id, St = S){
-    const p = Number((St.bins[id] || {}).pct || 0);
+    const b0 = St.bins[id] || {}, p = Number(b0.pct || 0);
+    if(b0.pct_manual != null && !b0.fisico) return {dias:null, c:"Nivel de prueba fijo", t:"El nivel está fijado como prueba. Los registros no lo cambian hasta volver al nivel real."};
     if(p >= 95) return {dias:0, c:"Listo para retiro", t:"Ya está listo para retiro."};
     const desde = Date.now() - 7 * 864e5;
     const rs = (St.regs || []).filter(r => r.contenedor === id && new Date(r.creado).getTime() >= desde);

@@ -104,7 +104,8 @@ function sensorEstado(b){
   if(!b||b.sensor_ts==null)return {k:"off",t:"Sin lecturas del sensor"};
   const on=b.sensor_fuente==="esp32"&&Date.now()-new Date(b.sensor_ts).getTime()<60000;
   if(on)return {k:"on",t:"Sensor en línea"};
-  return {k:"off",t:(b.sensor_fuente==="manual"?"Lectura de prueba ":"Última lectura ")+ago(b.sensor_ts)};
+  if(b.sensor_fuente==="manual")return {k:"off",t:"Lectura de prueba "+ago(b.sensor_ts)};
+  return {k:"off",t:"Sensor sin conexión, última lectura "+ago(b.sensor_ts)};
 }
 
 /* ---------- Sesión ---------- */
@@ -220,7 +221,7 @@ function montar(){
           <span class="d-bin-fig">${binSvg(id,"rack")}<span class="d-bin-pct"><b data-f="pct">0</b><small>%</small></span></span>
           <span class="d-bin-foot"><span class="d-st" data-f="st"><i></i><span></span></span><span class="d-bin-kg" data-f="kg"></span></span>
           <span class="d-bin-prono" data-f="prono"></span>
-          ${BINS[id].physical?`<span class="d-sensor" data-f="sensor"><i></i><span></span></span>`:`<span class="d-sensor maq">Maqueta, nivel por registros</span>`}
+          <span class="d-sensor" data-f="sensor"><i></i><span></span></span>
         </button>`).join("")}</div>
     </div>
     <div class="d-kpis">
@@ -281,7 +282,10 @@ function pintarRack(){
     f("st").lastElementChild.textContent=st.t;
     f("kg").textContent=`${fmt(b.kg)} de ${fmt(b.capacidad_kg,0)} kg`;
     f("prono").textContent=pr.c;
-    if(BINS[id].physical){const se=sensorEstado(b),el=f("sensor");el.dataset.k=se.k;el.lastElementChild.textContent=se.t}
+    {const el=f("sensor");
+      if(BINS[id].physical){const se=sensorEstado(b);el.dataset.k=se.k;el.lastElementChild.textContent=se.t}
+      else if(b.pct_manual!=null){el.dataset.k="manual";el.lastElementChild.textContent=`Maqueta, nivel de prueba fijo en ${fmt(b.pct_manual,0)} %`}
+      else{el.dataset.k="maq";el.lastElementChild.textContent="Maqueta, nivel por registros"}}
     card.setAttribute("aria-label",`Contenedor ${id}, ${BINS[id].name}: ${fmt(p,0)} % lleno, ${st.t}. Abrir detalle.`);
   });
 }
@@ -371,7 +375,7 @@ function pintarHeat(){
   const W=720,pl=38,pt=4,cw=(W-pl)/cols,ch=24,H=pt+7*ch+22;
   let g=`<svg viewBox="0 0 ${W} ${H}" class="d-svg" role="img" aria-label="Registros por día de la semana y hora">`;
   m.forEach((row,i)=>{g+=`<text x="${pl-8}" y="${pt+i*ch+ch/2+4}" text-anchor="end" class="d-ax">${dn[i]}</text>`;
-    row.forEach((v,j)=>{const op=v?(.18+.82*v/max):1;g+=`<rect class="d-cell" style="--j:${j}" x="${pl+j*cw+1.5}" y="${pt+i*ch+1.5}" width="${cw-3}" height="${ch-3}" rx="4" fill="${v?"var(--ok)":"var(--surface-2)"}" fill-opacity="${op.toFixed(2)}" data-tip="<b>${dl[i]}, ${H0+j}:00 a ${H0+j}:59</b><br>${v} registro${v===1?"":"s"}"/>`})});
+    row.forEach((v,j)=>{const op=v?(.18+.82*v/max):1;g+=`<rect class="d-cell" style="--j:${j}" x="${pl+j*cw+1.5}" y="${pt+i*ch+1.5}" width="${cw-3}" height="${ch-3}" rx="4" fill="${v?"var(--ink)":"var(--surface-2)"}" fill-opacity="${op.toFixed(2)}" data-tip="<b>${dl[i]}, ${H0+j}:00 a ${H0+j}:59</b><br>${v} registro${v===1?"":"s"}"/>`})});
   for(let j=0;j<cols;j+=2)g+=`<text x="${pl+j*cw+cw/2}" y="${H-6}" text-anchor="middle" class="d-ax">${H0+j}h</text>`;
   const el=$("#ch-heat");el.innerHTML=g+"</svg>"+(fuera?`<p class="d-foot">${fuera} registro${fuera===1?"":"s"} fuera del horario de 8 a 22 h no aparece${fuera===1?"":"n"} en el mapa.</p>`:"");
   el.classList.toggle("anim",UI.anim);
@@ -448,7 +452,8 @@ function pintarDrawer(){
   const p=pctOf(id),st=statusOf(p),pr=Alertas.pronostico(id,S),se=sensorEstado(b);
   const mesN=S.regs.filter(r=>r.contenedor===id&&new Date(r.creado).getMonth()===new Date().getMonth()).length;
   const ret=S.pickups.find(x=>x.contenedor===id);
-  if(B.physical&&sliderVal==null)sliderVal=Math.round(Number(b.sensor_pct||0));
+  const manual=!B.physical&&b.pct_manual!=null;
+  if(sliderVal==null)sliderVal=Math.round(Number(B.physical?(b.sensor_pct||0):(manual?b.pct_manual:p)));
   const recientes=S.regs.filter(r=>r.contenedor===id).slice(0,6);
   $("#drawer-in").innerHTML=`
     <header class="dr-head" style="--bin:${B.hex}">
@@ -460,9 +465,10 @@ function pintarDrawer(){
       <div class="dr-hero" data-st="${st.k}" style="--bin:${B.hex}">
         <div class="dr-bin">${binSvg(id,"dr")}</div>
         <div><div class="dr-pct"><b id="dr-pct">${fmt(p,0)}</b><small>% lleno</small></div>
-          <p class="dr-badges"><span class="badge b-${st.k}"><i></i>${st.t}</span>${B.physical?`<span class="badge ${se.k==="on"?"b-ok":"b-off"}"><i></i>${se.t}</span>`:`<span class="badge b-off"><i></i>Maqueta</span>`}</p>
+          <p class="dr-badges"><span class="badge b-${st.k}"><i></i>${st.t}</span>${B.physical?`<span class="badge ${se.k==="on"?"b-ok":"b-off"}"><i></i>${se.t}</span>`:manual?`<span class="badge b-man"><i></i>Nivel de prueba fijo</span>`:`<span class="badge b-off"><i></i>Maqueta, nivel por registros</span>`}</p>
           <p class="dr-prono">${esc(pr.t)}</p></div>
       </div>
+      ${B.physical&&se.k!=="on"?`<div class="note warn dr-sinsensor"><b>Este nivel no viene del sensor ahora.</b> ${b.sensor_ts?`El último dato es ${b.sensor_fuente==="manual"?"una lectura de prueba":"del sensor"} y llegó ${ago(b.sensor_ts)}.`:"El ESP32 nunca ha enviado una lectura."} Si la pantalla del contenedor muestra otro porcentaje, sus lecturas no están llegando. La pantalla del contenedor alterna con el motivo: “Panel: token mal”, “Panel: sin WiFi” o “Panel: error”.</div>`:""}
       <section class="dr-sec"><h3>Curva de llenado</h3><p class="dr-note">Desde el último retiro, estimada con los registros. La línea punteada proyecta el ritmo de esta semana.</p><div class="dr-curva">${curvaSvg(id)}</div></section>
       ${B.physical?`<section class="dr-sec"><h3>Sensor ultrasónico</h3>
         <p class="dr-note">${b.sensor_fuente==="esp32"?`Última medición ${ago(b.sensor_ts)}${b.sensor_dist!=null?`, a ${fmt(b.sensor_dist)} cm de la superficie`:""}.`:b.sensor_ts?`Nivel puesto con la lectura de prueba ${ago(b.sensor_ts)}.`:"El ESP32 todavía no envía lecturas."}</p>
@@ -470,10 +476,18 @@ function pintarDrawer(){
           <input type="range" id="sim-range" min="0" max="100" step="1" value="${sliderVal}" style="--v:${sliderVal}%">
           <output id="sim-val" for="sim-range">${sliderVal} %</output>
           <button type="button" class="btn" id="sim-send">Enviar lectura</button></div>
-        <p class="dr-note">Úsala en la demo: con 85 % verás la alerta amarilla y con 96 % la roja.</p></section>`:""}
+        <p class="dr-note">Úsala en la demo: con 85 % verás la alerta amarilla y con 96 % la roja.</p></section>`
+      :`<section class="dr-sec"><h3>Nivel de prueba</h3>
+        <p class="dr-note">${manual?`Este contenedor está fijado en <b>${fmt(b.pct_manual,0)} %</b>. Los registros siguen sumando kilos, pero no cambian el nivel hasta que vuelvas al nivel real.`:`Fija un porcentaje para la demo. Se mantiene aunque lleguen registros, hasta que vuelvas al nivel real.`}</p>
+        <div class="dr-sim"><label for="sim-range">Nivel</label>
+          <input type="range" id="sim-range" min="0" max="100" step="1" value="${sliderVal}" style="--v:${sliderVal}%">
+          <output id="sim-val" for="sim-range">${sliderVal} %</output>
+          <button type="button" class="btn${manual?"":" dark"}" id="man-send">${manual?"Cambiar nivel":"Fijar nivel"}</button></div>
+        ${manual?`<button type="button" class="btn d-real" id="man-clear">Volver al nivel real (${fmt(Math.min(100,Math.max(b.kg/b.capacidad_kg*100,b.vol_pct||0)),0)} % según registros)</button>`:""}
+        <p class="dr-note">Con 85 % verás la alerta amarilla y con 96 % la roja.</p></section>`}
       <section class="dr-sec"><h3>Retiro</h3>
         <button type="button" class="d-hold" id="dr-hold" data-hold="${id}" ${p<=0&&!b.kg?"disabled":""}><span class="d-hold-fill" aria-hidden="true"></span><span class="d-hold-t">Mantén presionado para registrar el retiro</span></button>
-        <p class="dr-note">Guarda ${fmt(b.kg)} kg al ${fmt(p,0)} % y deja el contenedor en cero. Gestor: ${esc(b.gestor)}.${ret?` Último retiro: ${dayTime(ret.creado)}`:""}</p></section>
+        <p class="dr-note">Guarda ${fmt(b.kg)} kg al ${fmt(p,0)} % y deja el contenedor en cero${!B.physical&&b.pct_manual!=null?", quitando el nivel de prueba":""}. Gestor: ${esc(b.gestor)}.${ret?` Último retiro: ${dayTime(ret.creado)}`:""}</p></section>
       <section class="dr-sec"><h3>Datos</h3><dl class="dr-dl">
         <div><dt>Capacidad</dt><dd>${fmt(b.capacidad_kg,0)} kg, ${fmt(b.capacidad_l,0)} L</dd></div>
         <div><dt>Acumulado</dt><dd>${fmt(b.kg)} kg</dd></div>
@@ -532,6 +546,10 @@ document.addEventListener("click",e=>{
   const fb=e.target.closest("[data-fbin]");
   if(fb){UI.fbin=fb.dataset.fbin;UI.rows=25;document.querySelectorAll("[data-fbin]").forEach(b=>b.setAttribute("aria-pressed",String(b===fb)));pintarTabla();return}
   if(e.target.closest("#tbl-more")){UI.rows+=25;pintarTabla();return}
+  const ms=e.target.closest("#man-send");
+  if(ms&&UI.drawer){const id=UI.drawer,v=Number($("#sim-range").value);sliderVal=v;ms.disabled=true;ms.textContent="Guardando…";accion("nivel_prueba",{p_contenedor:id,p_pct:v},`Contenedor ${id} fijado en ${v} % de prueba.`);return}
+  const mc=e.target.closest("#man-clear");
+  if(mc&&UI.drawer){const id=UI.drawer;sliderVal=null;mc.disabled=true;mc.textContent="Volviendo al nivel real…";accion("nivel_prueba",{p_contenedor:id,p_pct:null},`Contenedor ${id} volvió al nivel real.`);return}
   const ss=e.target.closest("#sim-send");
   if(ss){const v=Number($("#sim-range").value);sliderVal=v;ss.disabled=true;ss.textContent="Enviando…";accion("lectura_prueba",{p_pct:v},`Lectura de prueba enviada: ${v} %.`);return}
 });
