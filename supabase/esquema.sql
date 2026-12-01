@@ -266,18 +266,18 @@ alter publication supabase_realtime add table public.contenedores, public.regist
 -- 7. Datos iniciales
 -- ---------------------------------------------------------------------
 insert into public.contenedores (id, nombre, nombre_completo, ubicacion, gestor, capacidad_kg, capacidad_l, fisico, solo_operador, kg, vol_pct, pct) values
-  ('A', 'PLA', 'PLA', 'Bajo el mesón de las impresoras FDM', 'REBASE', 15, 120, true, false, 0, 0, 0),
+  ('A', 'PLA', 'PLA', 'Bajo el mesón de las impresoras FDM', 'REBASE', 15, 120, false, false, 3.6, 30, 30),
   ('B', 'Resina endurecida', 'Resina endurecida (curada)', 'Junto a la impresora de resina', 'Gestor autorizado (por definir)', 10, 40, false, false, 2.4, 24, 24),
   ('C', 'Resina líquida y alcohol', 'Resina líquida y alcohol de lavado', 'Gabinete cerrado, solo operador', 'Gestor de residuos peligrosos', 8, 10, false, true, 4.8, 60, 60),
-  ('D', 'Corte láser', 'Residuos de cortadora láser', 'Al costado de la cortadora láser', 'Por definir según material', 20, 150, false, false, 7.5, 45, 45);
+  ('D', 'Corte láser', 'Residuos de cortadora láser', 'Al costado de la cortadora láser', 'Por definir según material', 20, 150, true, false, 0, 0, 0);
 
 insert into public.materiales (clave, contenedor, litros_por_kg) values
   ('pla', 'A', 8), ('cur', 'B', 3), ('liq', 'C', 1.1), ('las', 'D', 6);
 
 -- ---------------------------------------------------------------------
--- 8. Sensor del contenedor A
+-- 8. Sensor del contenedor D (cortadora láser)
 --    Reemplaza CAMBIA-ESTE-TOKEN por una clave larga e inventada
 --    (la misma que pondrás en el código del ESP32).
 -- ---------------------------------------------------------------------
 insert into public.dispositivos (id, contenedor, token_sha256)
-values ('esp32-a', 'A', encode(sha256(convert_to('CAMBIA-ESTE-TOKEN', 'UTF8')), 'hex'));
+values ('esp32-d', 'D', encode(sha256(convert_to('CAMBIA-ESTE-TOKEN', 'UTF8')), 'hex'));
