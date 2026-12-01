@@ -29,7 +29,9 @@
 ## 3. ESP32
 
 Abre `esp32/contenedor_ecofab_wifi/contenedor_ecofab_wifi.ino` y completa WiFi (2,4 GHz), URL y clave de Supabase,
-y el mismo token del paso 1.1. El panel mostrará "Sensor en línea" cuando lleguen lecturas.
+y el mismo token del paso 1.1. El sensor está en el **contenedor D (cortadora láser)**: en el código, `ID_CONTENEDOR = "D"` y
+`DISPOSITIVO = "esp32-d"`. El panel mostrará "Sensor en línea" cuando lleguen lecturas.
+Para cambiar el contenedor con sensor en la página, edita `SENSOR_ID` en `comun.js`.
 
 ## Seguridad
 

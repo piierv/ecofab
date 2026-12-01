@@ -114,7 +114,7 @@ function binSvg(pct,hex){
 }
 function renderGestion(){
   if(document.activeElement&&document.activeElement.id==="sim-range")return;
-  if(!S.bins.A){$("#view").innerHTML=`<p class="note danger">No se encontraron los contenedores. Revisa que el esquema SQL se haya ejecutado completo.</p>`;return}
+  if(!S.bins[SENSOR_ID]){$("#view").innerHTML=`<p class="note danger">No se encontraron los contenedores. Revisa que el esquema SQL se haya ejecutado completo.</p>`;return}
   const now=new Date(),dayStr=now.toDateString();
   const mes=S.regs.filter(r=>{const d=new Date(r.creado);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()});
   const today=S.regs.filter(r=>new Date(r.creado).toDateString()===dayStr).length;
@@ -122,12 +122,12 @@ function renderGestion(){
   const deps=mes.filter(r=>!r.via_operador),first=deps.filter(r=>r.intentos===1).length;
   const acc=deps.length?first/deps.length*100:100;
   const toPick=IDS.filter(id=>pctOf(id)>=80).length;
-  const A=S.bins.A,pA=pctOf("A"),stA=statusOf(pA);
+  const SID=SENSOR_ID,A=S.bins[SID],pA=pctOf(SID),stA=statusOf(pA);
   const hasSensor=A.sensor_ts!=null;
   const online=hasSensor&&A.sensor_fuente==="esp32"&&Date.now()-new Date(A.sensor_ts).getTime()<60000;
   const sBadge=!hasSensor?`<span class="badge b-off"><i></i>Sin lecturas del sensor</span>`:online?`<span class="badge b-ok"><i></i>Sensor en línea</span>`:`<span class="badge b-off"><i></i>${A.sensor_fuente==="manual"?"Lectura de prueba":"Última lectura"} ${ago(A.sensor_ts)}</span>`;
   if(sliderVal==null)sliderVal=Math.round(Number(A.sensor_pct||0));
-  const regA=mes.filter(r=>r.contenedor==="A").length;
+  const regA=mes.filter(r=>r.contenedor===SID).length;
 
   $("#view").innerHTML=`<section>
     <div class="dash-head"><div><h1>Gestión de contenedores</h1><p>Laboratorio Lab881, ${now.toLocaleDateString("es-CL",{month:"long",year:"numeric"})}</p></div>
@@ -140,13 +140,13 @@ function renderGestion(){
       <div class="stat"><span>Por retirar</span><b>${toPick}</b><small>de 4</small></div>
     </div>
     <div class="grid2"><div>
-      <div class="panel"><h2>Contenedor A, PLA <small>prototipo con sensor</small></h2>
-        <div class="live">${binSvg(pA,BINS.A.hex)}
+      <div class="panel"><h2>Contenedor ${SID}, ${esc(BINS[SID].name)} <small>prototipo con sensor</small></h2>
+        <div class="live">${binSvg(pA,BINS[SID].hex)}
           <div>
             <div class="big">${fmt(pA,0)}<small> %</small></div>
             <div class="meta">${hasSensor?(A.sensor_fuente==="esp32"?`Medido por el sensor ultrasónico${A.sensor_dist!=null?`, a ${fmt(A.sensor_dist)} cm de la superficie`:""}.`:"Nivel puesto con la lectura de prueba."):"Sin sensor conectado: el nivel se estima con los registros."} ${regA} registro${regA===1?"":"s"} este mes.</div>
             <p style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px"><span class="badge b-${stA.k}"><i></i>${stA.t}</span>${sBadge}</p>
-            <button class="btn dark" data-pick="A">Registrar retiro</button>
+            <button class="btn dark" data-pick="${SID}">Registrar retiro</button>
           </div>
         </div>
         <div class="sensor-row">
@@ -157,7 +157,7 @@ function renderGestion(){
         </div>
       </div>
       <div class="panel"><h2>Contenedores de maqueta <small>nivel estimado por registros</small></h2>
-        <div class="models">${["B","C","D"].map(id=>{const b=S.bins[id],p=pctOf(id),st=statusOf(p);return `<div class="model">
+        <div class="models">${IDS.filter(id=>id!==SID).map(id=>{const b=S.bins[id],p=pctOf(id),st=statusOf(p);return `<div class="model">
           <div class="h"><span class="mini" style="background:${BINS[id].hex}">${id}</span><b>${esc(b.nombre)}</b></div>
           <div class="bar"><i style="width:${p}%;background:${BINS[id].hex}"></i></div>
           <div class="row"><span>${fmt(p,0)} % lleno</span><span>${fmt(b.kg)} kg</span></div>
@@ -184,7 +184,7 @@ function renderGestion(){
 }
 
 $("#view").addEventListener("click",e=>{
-  const t=e.target.closest("button");if(!t||!S.bins.A)return;
+  const t=e.target.closest("button");if(!t||!S.bins[SENSOR_ID])return;
   if(t.dataset.pick){
     const id=t.dataset.pick;
     if(t.dataset.armed!=="1"){t.dataset.armed="1";t.textContent="Toca otra vez para confirmar";pickArmed=Date.now();return}
@@ -199,7 +199,7 @@ $("#view").addEventListener("click",e=>{
 });
 document.addEventListener("input",e=>{if(e.target.id==="sim-range"){sliderVal=Number(e.target.value);const v=$("#sim-val");if(v)v.textContent=sliderVal+" %"}});
 document.addEventListener("change",e=>{if(e.target.id==="sim-range")e.target.blur()});
-setInterval(()=>{if(S.bins.A&&$("#logout")&&!$("#logout").hidden&&Date.now()-pickArmed>6000)renderGestion()},15000);
+setInterval(()=>{if(S.bins[SENSOR_ID]&&$("#logout")&&!$("#logout").hidden&&Date.now()-pickArmed>6000)renderGestion()},15000);
 
 if(sb){
   sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_OUT")renderLogin()});

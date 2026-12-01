@@ -1,9 +1,12 @@
 /* EcoFab Lab: datos y utilidades compartidas entre registro, panel y QR */
+// Contenedor físico que tiene el sensor ultrasónico (ESP32)
+const SENSOR_ID = "D";
+
 const BINS = {
-  A:{id:"A",name:"PLA",full:"PLA",hex:"#2563C9",where:"Bajo el mesón de las impresoras FDM",operator:false,physical:true},
+  A:{id:"A",name:"PLA",full:"PLA",hex:"#2563C9",where:"Bajo el mesón de las impresoras FDM",operator:false},
   B:{id:"B",name:"Resina endurecida",full:"Resina endurecida (curada)",hex:"#B07805",where:"Junto a la impresora de resina",operator:false},
   C:{id:"C",name:"Resina líquida y alcohol",full:"Resina líquida y alcohol de lavado",hex:"#B92B4B",where:"Gabinete cerrado, solo operador",operator:true},
-  D:{id:"D",name:"Corte láser",full:"Residuos de cortadora láser",hex:"#7A5A30",where:"Al costado de la cortadora láser",operator:false}
+  D:{id:"D",name:"Corte láser",full:"Residuos de cortadora láser",hex:"#7A5A30",where:"Al costado de la cortadora láser",operator:false,physical:true}
 };
 const IDS = ["A","B","C","D"];
 const MATERIALS = [
