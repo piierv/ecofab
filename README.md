@@ -33,6 +33,17 @@ y el mismo token del paso 1.1. El sensor está en el **contenedor D (cortadora l
 `DISPOSITIVO = "esp32-d"`. El panel mostrará "Sensor en línea" cuando lleguen lecturas.
 Para cambiar el contenedor con sensor en la página, edita `SENSOR_ID` en `comun.js`.
 
+## Alertas y sincronización con el QR
+
+- **Zonas de color:** el panel cambia de tono según el contenedor más lleno: amarillo desde 80 % y rojo desde 95 %. También cambian el ícono de la pestaña y el título.
+- **Alerta a pantalla completa:** cuando un contenedor cruza el 80 % o el 95 % (por registros, por el ESP32 o por la lectura de prueba), aparece una alerta grande con el nivel subiendo. La amarilla se cierra sola a los 20 s; la roja queda abierta y permite registrar el retiro ahí mismo.
+- **Sonido y avisos del navegador:** se activan con el botón "Activar sonido" del panel (el navegador exige un toque para permitir sonido). Si la pestaña está en segundo plano, llega un aviso del sistema y el título parpadea.
+- **Registros en vivo:** cada registro hecho con el QR aparece animado en su contenedor (+120 g) y se destaca en la tabla.
+- **Pronóstico:** cada contenedor muestra en cuántos días llegaría al 95 % según el ritmo de registros de la semana.
+- **En el celular:** antes de depositar, la persona ve si el contenedor está casi lleno o lleno. Al terminar, ve cuánto subió el nivel con su residuo y si su depósito hizo cruzar el contenedor a la zona amarilla o roja. En el contenedor con sensor, la pantalla se actualiza sola cuando el ESP32 mide de nuevo.
+
+Para probarlo en la demo: abre el panel en un PC, mueve la "Lectura de prueba" a 85 % y luego a 96 %, y envíala.
+
 ## Seguridad
 
 - La clave anon/publishable es pública por diseño; nunca uses la `service_role` o `secret` en estos archivos.

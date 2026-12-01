@@ -11,6 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="/config.js"></script>
 <script src="/comun.js"></script>
+<script src="/alertas.js"></script>
 </head>
 <body>
 <header class="top">
@@ -23,6 +24,8 @@
       <a href="/panel" aria-current="page">Panel de gestión</a>
       <a href="/qr">Códigos QR</a>
       <a href="/registro" target="_blank" rel="noopener">Ver registro en celular</a>
+      <button type="button" class="nav-btn" id="btn-alertas" aria-pressed="false" hidden>Activar sonido</button>
+      <button type="button" class="nav-btn" id="btn-pantalla" hidden>Pantalla completa</button>
       <a href="#" id="logout" hidden>Cerrar sesión</a>
     </nav>
   </div>
@@ -32,12 +35,13 @@
 
 <script>
 const sb = crearCliente();
-const S = {bins:{}, regs:[], alerts:[], pickups:[]};
+const S = {bins:{}, regs:[], alerts:[], pickups:[], mats:[]};
 let sliderVal=null, pickArmed=0, canal=null;
 
 /* ---------- Sesión ---------- */
 function renderLogin(msg){
   $("#logout").hidden=true;
+  Alertas.apagar();
   $("#view").innerHTML=`<form class="login" id="login-form">
     <h1>Panel de gestión</h1>
     <p>Entra con la cuenta del equipo del laboratorio.</p>
@@ -62,8 +66,9 @@ async function iniciar(){
   const {data:esStaff}=await sb.rpc("es_staff");
   if(!esStaff){await sb.auth.signOut();return renderLogin("Esta cuenta no está autorizada para el panel. Pide que la agreguen al equipo del laboratorio.")}
   $("#logout").hidden=false;
+  Alertas.controles(true);
   $("#view").innerHTML=`<p class="empty">Cargando datos…</p>`;
-  await Promise.all([cargar("contenedores"),cargar("registros"),cargar("avisos"),cargar("retiros")]);
+  await Promise.all([cargar("contenedores"),cargar("registros"),cargar("avisos"),cargar("retiros"),cargar("materiales")]);
   renderGestion();
   suscribir();
 }
@@ -74,6 +79,7 @@ async function cargar(tabla){
   if(tabla==="registros"){const desde=new Date();desde.setDate(1);desde.setHours(0,0,0,0);desde.setDate(desde.getDate()-31);
     const {data}=await sb.from("registros").select("*").gte("creado",desde.toISOString()).order("creado",{ascending:false}).limit(2000);if(data)S.regs=data}
   if(tabla==="avisos"){const {data}=await sb.from("avisos").select("*").order("creado",{ascending:false}).limit(30);if(data)S.alerts=data}
+  if(tabla==="materiales"){const {data}=await sb.from("materiales").select("*");if(data)S.mats=data}
   if(tabla==="retiros"){const {data}=await sb.from("retiros").select("*").order("creado",{ascending:false}).limit(30);if(data)S.pickups=data}
 }
 const pendientes=new Set();let recargaT;
@@ -128,10 +134,14 @@ function renderGestion(){
   const sBadge=!hasSensor?`<span class="badge b-off"><i></i>Sin lecturas del sensor</span>`:online?`<span class="badge b-ok"><i></i>Sensor en línea</span>`:`<span class="badge b-off"><i></i>${A.sensor_fuente==="manual"?"Lectura de prueba":"Última lectura"} ${ago(A.sensor_ts)}</span>`;
   if(sliderVal==null)sliderVal=Math.round(Number(A.sensor_pct||0));
   const regA=mes.filter(r=>r.contenedor===SID).length;
+  const llenos=IDS.filter(id=>pctOf(id)>=95),casi=IDS.filter(id=>pctOf(id)>=80&&pctOf(id)<95);
+  const banner=llenos.length?`<div class="zona-aviso full" role="status"><span><b>${llenos.length===1?`El contenedor ${llenos[0]}, ${esc(BINS[llenos[0]].name)}, está listo para retiro.`:`Hay ${llenos.length} contenedores listos para retiro: ${llenos.join(", ")}.`}</b> ${llenos.length===1?`Gestor: ${esc(S.bins[llenos[0]].gestor)}.`:"Revisa cada uno abajo."}${casi.length?` También ${casi.length===1?"está":"están"} casi ${casi.length===1?"lleno":"llenos"}: ${casi.join(", ")}.`:""}</span>${llenos.length===1?`<button class="btn dark" data-pick="${llenos[0]}">Registrar retiro</button>`:""}</div>`
+    :casi.length?`<div class="zona-aviso warn" role="status"><span><b>${casi.length===1?`El contenedor ${casi[0]} está casi lleno (${fmt(pctOf(casi[0]),0)} %).`:`Casi llenos: ${casi.map(id=>`${id} al ${fmt(pctOf(id),0)} %`).join(", ")}.`}</b> Conviene coordinar el retiro.</span></div>`:"";
 
   $("#view").innerHTML=`<section>
     <div class="dash-head"><div><h1>Gestión de contenedores</h1><p>Laboratorio Lab881, ${now.toLocaleDateString("es-CL",{month:"long",year:"numeric"})}</p></div>
       <a class="btn" href="/qr">Imprimir códigos QR</a></div>
+    ${banner}
     <p class="note info phone-note">El panel está pensado para PC o tablet. En el celular se ve en una sola columna.</p>
     <div class="stats">
       <div class="stat"><span>Registros hoy</span><b>${today}</b></div>
@@ -140,12 +150,13 @@ function renderGestion(){
       <div class="stat"><span>Por retirar</span><b>${toPick}</b><small>de 4</small></div>
     </div>
     <div class="grid2"><div>
-      <div class="panel"><h2>Contenedor ${SID}, ${esc(BINS[SID].name)} <small>prototipo con sensor</small></h2>
+      <div class="panel bin-card" data-bin-card="${SID}"><h2>Contenedor ${SID}, ${esc(BINS[SID].name)} <small>prototipo con sensor</small></h2>
         <div class="live">${binSvg(pA,BINS[SID].hex)}
           <div>
             <div class="big">${fmt(pA,0)}<small> %</small></div>
             <div class="meta">${hasSensor?(A.sensor_fuente==="esp32"?`Medido por el sensor ultrasónico${A.sensor_dist!=null?`, a ${fmt(A.sensor_dist)} cm de la superficie`:""}.`:"Nivel puesto con la lectura de prueba."):"Sin sensor conectado: el nivel se estima con los registros."} ${regA} registro${regA===1?"":"s"} este mes.</div>
-            <p style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px"><span class="badge b-${stA.k}"><i></i>${stA.t}</span>${sBadge}</p>
+            <p style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><span class="badge b-${stA.k}"><i></i>${stA.t}</span>${sBadge}</p>
+            <p class="prono">${esc(Alertas.pronostico(SID,S).t)}</p>
             <button class="btn dark" data-pick="${SID}">Registrar retiro</button>
           </div>
         </div>
@@ -157,16 +168,17 @@ function renderGestion(){
         </div>
       </div>
       <div class="panel"><h2>Contenedores de maqueta <small>nivel estimado por registros</small></h2>
-        <div class="models">${IDS.filter(id=>id!==SID).map(id=>{const b=S.bins[id],p=pctOf(id),st=statusOf(p);return `<div class="model">
+        <div class="models">${IDS.filter(id=>id!==SID).map(id=>{const b=S.bins[id],p=pctOf(id),st=statusOf(p);return `<div class="model bin-card" data-bin-card="${id}">
           <div class="h"><span class="mini" style="background:${BINS[id].hex}">${id}</span><b>${esc(b.nombre)}</b></div>
           <div class="bar"><i style="width:${p}%;background:${BINS[id].hex}"></i></div>
           <div class="row"><span>${fmt(p,0)} % lleno</span><span>${fmt(b.kg)} kg</span></div>
           <p style="margin:8px 0 0"><span class="badge b-${st.k}"><i></i>${st.t}</span></p>
+          <p class="prono">${esc(Alertas.pronostico(id,S).c)}</p>
           <button class="btn" data-pick="${id}">Registrar retiro</button></div>`}).join("")}</div>
       </div>
       <div class="panel"><h2>Últimos registros <small>${mes.length} este mes</small></h2>
         ${S.regs.length?`<div class="tbl"><table><thead><tr><th>Hora</th><th>Cont.</th><th>Material</th><th>Origen</th><th>Cantidad</th><th>Intentos</th></tr></thead><tbody>
-        ${S.regs.slice(0,15).map(r=>{const m=matOf(r.material);const b=BINS[r.contenedor]||BINS.A;return `<tr><td>${dayTime(r.creado)}</td><td><span class="mini" style="background:${b.hex}">${esc(r.contenedor)}</span></td><td>${esc(m?m.label:r.material)}${r.submaterial?", "+esc(r.submaterial):""}</td><td>${esc(r.origen)}</td><td>${r.estimado?"≈ ":""}${fmt(r.gramos,0)} g</td><td>${r.via_operador?"Operador":fmt(r.intentos,0)}</td></tr>`}).join("")}
+        ${S.regs.slice(0,15).map(r=>{const m=matOf(r.material);const b=BINS[r.contenedor]||BINS.A;return `<tr data-reg="${esc(r.id)}"><td>${dayTime(r.creado)}</td><td><span class="mini" style="background:${b.hex}">${esc(r.contenedor)}</span></td><td>${esc(m?m.label:r.material)}${r.submaterial?", "+esc(r.submaterial):""}</td><td>${esc(r.origen)}</td><td>${r.estimado?"≈ ":""}${fmt(r.gramos,0)} g</td><td>${r.via_operador?"Operador":fmt(r.intentos,0)}</td></tr>`}).join("")}
         </tbody></table></div>`:`<p class="empty">Aún no hay registros. Escanea el QR de la estación para hacer el primero.</p>`}
       </div>
     </div><div>
@@ -181,6 +193,7 @@ function renderGestion(){
       </div>
     </div></div>
   </section>`;
+  Alertas.trasRender(S);
 }
 
 $("#view").addEventListener("click",e=>{
@@ -201,6 +214,7 @@ document.addEventListener("input",e=>{if(e.target.id==="sim-range"){sliderVal=Nu
 document.addEventListener("change",e=>{if(e.target.id==="sim-range")e.target.blur()});
 setInterval(()=>{if(S.bins[SENSOR_ID]&&$("#logout")&&!$("#logout").hidden&&Date.now()-pickArmed>6000)renderGestion()},15000);
 
+Alertas.onRetiro=id=>accion("registrar_retiro",{p_contenedor:id},`Retiro del contenedor ${id} registrado.`);
 if(sb){
   sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_OUT")renderLogin()});
   iniciar();

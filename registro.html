@@ -32,8 +32,41 @@ let stopScan=null;
 
 async function nivelDe(id){
   if(!sb)return null;
-  const {data}=await sb.from("contenedores").select("id,pct,sensor_fuente").eq("id",id).maybeSingle();
+  const {data}=await sb.from("contenedores").select("id,pct,sensor_fuente,sensor_ts").eq("id",id).maybeSingle();
   return data;
+}
+function zona(p){document.body.dataset.zona=p==null?"ok":statusOf(Number(p)).k}
+
+/* Nivel en vivo: tras registrar, la pantalla sigue al contenedor un rato (el sensor puede reportar después) */
+let canalNivel=null,canalT=null;
+function escucharNivel(id){
+  if(!sb||canalNivel)return;
+  canalNivel=sb.channel("nivel-"+id+"-"+Date.now())
+    .on("postgres_changes",{event:"UPDATE",schema:"public",table:"contenedores",filter:`id=eq.${id}`},pl=>{
+      if(Reg.step===4&&Reg.last&&Reg.last.bin===id&&pl.new&&pl.new.pct!=null){Reg.last.pct=Number(pl.new.pct);Reg.last.vivo=true;Reg.render()}
+    }).subscribe();
+  canalT=setTimeout(dejarNivel,120000);
+}
+function dejarNivel(){clearTimeout(canalT);if(canalNivel&&sb){sb.removeChannel(canalNivel)}canalNivel=null}
+
+/* Mini contenedor: nivel anterior + lo que agregó la persona */
+function miniBin(antes,ahora,hex){
+  const top=10,bottom=88,inner=bottom-top,yA=bottom-inner*Math.min(100,antes||0)/100,yN=bottom-inner*Math.min(100,ahora||0)/100;
+  const y80=bottom-inner*.8,y95=bottom-inner*.95,shape="M8 10 H64 L60 88 Q59 92 55 92 H17 Q13 92 12 88 Z";
+  const sube=ahora!=null&&antes!=null&&ahora>antes;
+  return `<svg class="mini-bin" viewBox="0 0 72 100" aria-hidden="true">
+    <defs><clipPath id="mb-clip"><path d="${shape}"/></clipPath>
+    <pattern id="mb-raya" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="${hex}"/><rect width="3" height="6" fill="#fff" opacity=".45"/></pattern></defs>
+    <path d="${shape}" fill="var(--surface-2)"/>
+    <g clip-path="url(#mb-clip)">
+      <rect x="0" y="${yA}" width="72" height="${100-yA}" fill="${hex}" opacity=".9"/>
+      ${sube?`<rect class="mb-aporte" x="0" y="${yN}" width="72" height="${yA-yN}" fill="url(#mb-raya)"/>`:""}
+    </g>
+    <line x1="4" x2="68" y1="${y80}" y2="${y80}" stroke="var(--warn)" stroke-dasharray="3 3" stroke-width="1.2"/>
+    <line x1="4" x2="68" y1="${y95}" y2="${y95}" stroke="var(--danger)" stroke-dasharray="3 3" stroke-width="1.2"/>
+    <path d="${shape}" fill="none" stroke="var(--ink-2)" stroke-width="2"/>
+    <rect x="4" y="3" width="64" height="7" rx="2.5" fill="var(--ink-2)"/>
+  </svg>`;
 }
 
 const Reg = {
@@ -43,6 +76,8 @@ const Reg = {
   steps(){return `<div class="steps" aria-hidden="true">${[1,2,3].map(i=>`<span class="${i<=this.step?"on":""}"></span>`).join("")}</div>`},
   render(){
     if(stopScan){stopScan();stopScan=null}
+    if(this.step!==4)dejarNivel();
+    if(this.step!==2&&this.step!==4)zona(null);
     window.scrollTo(0,0);
     ({1:()=>this.renderForm(),2:()=>this.renderAssign(),3:()=>this.renderScan(),4:()=>this.renderDone()})[this.step]();
   },
@@ -67,6 +102,7 @@ const Reg = {
     $("#view").innerHTML=`<section class="flow">${this.steps()}
       <h1>${b.operator?"Entrégalo al operador":"Tu residuo va aquí"}</h1><p class="sub">Paso 2 de 3</p>
       <div class="assign" style="background:${b.hex}"><div class="letter">${b.id}</div><div><div class="lead">${b.operator?"Lo guarda el operador en":"Deposítalo en el contenedor"}</div><div class="name">${b.full}</div><div class="where">${b.where}</div></div></div>
+      <div id="nivel-asig"></div>
       <div class="summary">
         <div><span>Material</span><b>${m.label}${F.sub?", "+esc(F.sub):""}</b></div>
         <div><span>Origen</span><b>${esc(F.origin)}</b></div>
@@ -78,6 +114,13 @@ const Reg = {
       <div class="actions">${b.operator?`<button class="cta" data-act="operator">Avisar al operador</button>`:`<button class="cta" data-act="scan">Escanear QR del contenedor</button>`}
       <button class="cta ghost" data-act="edit">Corregir lo que voy a botar</button></div>
     </section>`;
+    nivelDe(b.id).then(n=>{
+      if(!n||this.step!==2)return;
+      const p=Number(n.pct),st=statusOf(p),el=$("#nivel-asig");zona(p);if(!el)return;
+      el.innerHTML=st.k==="full"?`<p class="note danger nivel-nota"><b>Este contenedor está lleno (${fmt(p,0)} %).</b> Si tu residuo no cabe, déjalo al lado del contenedor y avisa al equipo del laboratorio. Igual registra el depósito: así saben que hay que retirarlo.</p>`
+        :st.k==="warn"?`<p class="note warn nivel-nota"><b>Este contenedor está casi lleno (${fmt(p,0)} %).</b> Deposita con cuidado para que no se rebalse.</p>`
+        :`<p class="nivel-ok">El contenedor está al ${fmt(p,0)} %, tiene espacio.</p>`;
+    });
   },
   renderScan(){
     const m=matOf(this.F.mat);
@@ -96,15 +139,31 @@ const Reg = {
       .catch(()=>{const el=$("#manual");if(el)el.hidden=false;const s=$(".scan");if(s)s.hidden=true});
   },
   renderDone(){
-    const r=this.last,b=BINS[r.bin];
+    const r=this.last,b=BINS[r.bin],antes=r.antes,ahora=r.pct;
+    zona(ahora);
+    const st=ahora==null?null:statusOf(ahora);
+    const cruzo=antes!=null&&ahora!=null?(antes<95&&ahora>=95?"full":antes<80&&ahora>=80?"warn":null):null;
+    const subio=antes!=null&&ahora!=null&&ahora-antes>=0.5;
+    const detalle=ahora==null?"Calculando el nuevo nivel…"
+      :subio?`Tu residuo lo subió de ${fmt(antes,0)} % a ${fmt(ahora,0)} %.`
+      :r.sensor&&!r.vivo?"El sensor medirá tu depósito en unos segundos. Esta pantalla se actualiza sola."
+      :`Tu aporte de ${r.est?"≈ ":""}${fmt(r.g,0)} g ya está sumado.`;
+    const aviso=cruzo==="full"?`<p class="note danger cruce"><b>Con tu depósito, este contenedor quedó listo para retiro.</b> El equipo del laboratorio ya recibió el aviso. Gracias por registrarlo.</p>`
+      :cruzo==="warn"?`<p class="note warn cruce"><b>Con tu depósito, este contenedor entró en la zona amarilla.</b> El equipo del laboratorio ya recibió el aviso para coordinar el retiro.</p>`
+      :st&&st.k==="full"?`<p class="note danger">Este contenedor está lleno. Si ves que no cabe más, avisa al equipo del laboratorio.</p>`
+      :st&&st.k==="warn"?`<p class="note warn">Este contenedor está casi lleno.</p>`:"";
     $("#view").innerHTML=`<section class="flow"><div class="done">
       <div class="tick"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
       <h1>${r.operator?"Aviso enviado":"Listo, quedó registrado"}</h1>
       <p>${r.operator?"El operador recibirá tu residuo y lo guardará en el contenedor C.":"Gracias por separar bien. Este registro ayuda al laboratorio a saber cuánto residuo genera."}</p>
-      <div class="readout"><span>Contenedor ${b.id}, ${b.name}</span><b>${r.pct==null?"…":fmt(r.pct,0)+" % lleno"}</b></div>
+      <div class="aporte">${miniBin(antes,ahora,b.hex)}
+        <div class="aporte-txt"><span>Contenedor ${b.id}, ${b.name}${canalNivel?`<em class="vivo"><i></i>En vivo</em>`:""}</span>
+        <b>${ahora==null?"…":fmt(ahora,0)+" % lleno"}</b><small aria-live="polite">${detalle}</small></div></div>
+      ${aviso}
     </div>
     <div class="actions"><button class="cta" data-act="again">Registrar otro residuo</button>
     <button class="cta ghost" data-act="finish">Terminar</button></div></section>`;
+    if(cruzo&&navigator.vibrate)navigator.vibrate(cruzo==="full"?[200,80,200]:[150]);
   },
   async verify(id){
     const target=matOf(this.F.mat).bin;
@@ -115,6 +174,7 @@ const Reg = {
   async commit(binId,tries){
     if(this.busy||!sb)return;this.busy=true;
     const F=this.F,q=this.grams();
+    const n0=await nivelDe(binId),previo=n0?{...n0}:null;
     const {error}=await sb.from("registros").insert({material:F.mat,submaterial:F.sub||"",origen:F.origin,maquina:F.machine,gramos:q.g,estimado:q.est,contenedor:binId,intentos:Math.min(tries,10)});
     this.busy=false;
     if(error){
@@ -123,10 +183,12 @@ const Reg = {
       return;
     }
     setPending(null);this.wrong=null;
-    this.last={bin:binId,operator:!!BINS[binId].operator,pct:null};
+    this.last={bin:binId,operator:!!BINS[binId].operator,pct:null,antes:previo?Number(previo.pct):null,g:q.g,est:q.est,
+      sensor:!!(previo&&previo.sensor_fuente==="esp32"&&previo.sensor_ts&&Date.now()-new Date(previo.sensor_ts).getTime()<120000)};
     history.replaceState(null,"","/registro");
     this.step=4;this.render();
-    const n=await nivelDe(binId);if(n&&this.step===4){this.last.pct=n.pct;this.render()}
+    escucharNivel(binId);
+    const n=await nivelDe(binId);if(n&&this.step===4){this.last.pct=Number(n.pct);this.render()}
   }
 };
 
@@ -154,7 +216,7 @@ $("#view").addEventListener("click",e=>{
   if(act==="edit"){setPending(null);R.step=1;R.render();return}
   if(act==="back"){R.step=2;R.render();return}
   if(act==="again"){R.reset();R.last=null;setPending(null);R.step=1;R.render();return}
-  if(act==="finish"){R.reset();R.last=null;setPending(null);R.step=1;$("#view").innerHTML=`<section class="flow"><div class="done"><h1>Gracias</h1><p>Ya puedes cerrar esta página. Para registrar otro residuo, vuelve a escanear el QR de la estación.</p></div></section>`;return}
+  if(act==="finish"){R.reset();R.last=null;setPending(null);R.step=1;dejarNivel();zona(null);$("#view").innerHTML=`<section class="flow"><div class="done"><h1>Gracias</h1><p>Ya puedes cerrar esta página. Para registrar otro residuo, vuelve a escanear el QR de la estación.</p></div></section>`;return}
 });
 $("#view").addEventListener("change",e=>{
   if(e.target.matches("[data-machine]"))Reg.F.machine=e.target.value;
@@ -210,11 +272,15 @@ async function verContenedor(id){
   $("#view").innerHTML=`<section class="flow">
     <div class="assign" style="background:${b.hex}"><div class="letter">${b.id}</div><div><div class="lead">Contenedor</div><div class="name">${b.full}</div><div class="where">${b.where}</div></div></div>
     <div class="readout"><span>Nivel de llenado</span><b id="lvl">…</b></div>
+    <div id="lvl-nota"></div>
     <p class="note info">Para registrar un residuo, primero indica qué vas a botar. Luego vuelve a escanear este código para confirmar.</p>
     <div class="actions"><button class="cta" data-act="again">Registrar un residuo</button></div>
   </section>`;
   history.replaceState(null,"","/registro");
-  const n=await nivelDe(id);const el=$("#lvl");if(el&&n)el.textContent=fmt(n.pct,0)+" % lleno";
+  const n=await nivelDe(id);const el=$("#lvl");if(!el||!n)return;
+  const p=Number(n.pct),st=statusOf(p);el.textContent=fmt(p,0)+" % lleno";zona(p);
+  const nota=$("#lvl-nota");
+  if(nota&&st.k!=="ok")nota.innerHTML=`<p class="note ${st.k==="full"?"danger":"warn"}"><b>${st.k==="full"?"Este contenedor está lleno y listo para retiro.":"Este contenedor está casi lleno."}</b> El equipo del laboratorio ya está avisado.</p>`;
 }
 
 /* Arranque */
