@@ -1,85 +1,66 @@
 /*
-  EcoFab Lab – Contenedor inteligente con envío a Supabase por WiFi
-  Placa: ESP32 DevKit
-  Sensor: HC-SR04 (ultrasónico) montado en la tapa, apuntando hacia abajo
-  Pantalla: OLED 0.96" SSD1306 I2C (128x64)
-  Librerías: "Adafruit SSD1306" y "Adafruit GFX" (Gestor de librerías del Arduino IDE)
+  EcoFab Lab – Contenedor D (cortadora láser) · VERSIÓN PARA ARDUINO IDE
+  Placa: ESP32 + shield de expansión
+  Sensor: HC-SR04 ultrasónico en la tapa, apuntando hacia abajo
+  Pantalla: LCD 1602 con módulo I2C
+  Extras: LEDs verde/amarillo/rojo, buzzer (GPIO 14), botón para calibrar "vacío" (GPIO 33)
 
-  Cada 10 s (o antes si el nivel cambia 2 % o más) envía la lectura a Supabase,
-  y el panel de gestión la muestra en vivo. También sigue imprimiendo JSON por Serial.
-  Requiere una placa ESP32: el Arduino UNO no tiene WiFi.
+  Sensor: VCC -> 5V, GND -> GND, Trig -> GPIO 5,
+          Echo -> R1 330 Ω -> GPIO 18, y desde ese punto R2 + R3 (330 Ω c/u) -> GND.
+
+  Placa en Arduino IDE: "ESP32 Dev Module". Monitor Serie a 115200.
+
+  Librería a instalar (Gestor de librerías): "LiquidCrystal I2C" de Frank de Brabander
+  (si avisa que es para otra arquitectura, igual funciona en ESP32).
+
+  Envía cada lectura a Supabase y el panel de gestión la muestra en vivo.
 */
 
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include <LiquidCrystal_I2C.h>
+#include <Preferences.h>
 
 // ---------- WiFi y Supabase (AJUSTAR) ----------
-const char* WIFI_SSID     = "NOMBRE-DE-TU-WIFI";     // red de 2,4 GHz (el ESP32 no usa 5 GHz)
-const char* WIFI_PASS     = "CLAVE-DE-TU-WIFI";
-const char* SUPABASE_URL  = "https://TU-PROYECTO.supabase.co";
-const char* SUPABASE_KEY  = "TU-CLAVE-ANON-O-PUBLISHABLE";
-const char* DISPOSITIVO   = "esp32-a";
-const char* TOKEN_SENSOR  = "CAMBIA-ESTE-TOKEN";      // el mismo que pusiste en esquema.sql
+const bool ENVIAR_A_SUPABASE = true;    // false = funciona solo, sin internet
+const char* WIFI_SSID    = "NOMBRE-DE-TU-RED";  // usa el hotspot del celular (2,4 GHz)
+const char* WIFI_PASS    = "CLAVE-DE-TU-RED";
+const char* SUPABASE_URL = "https://tfdieimrrfsjumhtrpei.supabase.co";
+const char* SUPABASE_KEY = "sb_publishable_HFP-NPiOUCdYmrCV1HgNmA_GHOYwkvy";  // la misma de config.js
+const char* DISPOSITIVO  = "esp32-d";
+const char* TOKEN_SENSOR = "PEGA-AQUI-EL-TOKEN";  // el mismo que guardaste en Supabase
 const unsigned long CADA_MS = 10000;                  // envío periódico
 const int CAMBIO_MIN = 2;                             // o antes, si cambia 2 % o más
 
-// ---------- Configuración del contenedor (AJUSTAR) ----------
-const char* ID_CONTENEDOR = "A";   // A, B, C o D como en la app
-float DIST_VACIO_CM = 30.0;        // distancia sensor→fondo con el contenedor vacío (medirla con el monitor serie)
-const float DIST_LLENO_CM = 4.0;   // distancia que se considera 100 % (no bajar de ~3 cm: zona ciega del sensor)
-const int UMBRAL_AVISO  = 80;      // mismos umbrales que la app
+// ---------- Contenedor ----------
+const char* ID_CONTENEDOR = "D";   // contenedor de la cortadora láser
+float DIST_VACIO_CM = 30.0;        // se reemplaza al calibrar con el botón
+const float DIST_LLENO_CM = 4.0;   // 100 % (no bajar de ~3 cm, zona ciega del sensor)
+const int UMBRAL_AVISO  = 80;
 const int UMBRAL_RETIRO = 95;
 
-// ---------- Pines ESP32 ----------
+// ---------- Pines ----------
 const int PIN_TRIG     = 5;
-const int PIN_ECHO     = 18;   // ¡con divisor de voltaje si el HC-SR04 va a 5 V!
+const int PIN_ECHO     = 18;   // llega a través del divisor de voltaje (3 x 330 Ω)
 const int LED_VERDE    = 25;
 const int LED_AMARILLO = 26;
 const int LED_ROJO     = 27;
-const int PIN_BUZZER   = 14;   // buzzer ACTIVO (opcional)
+const int PIN_BUZZER   = 14;   // + del buzzer (- del buzzer a GND)
+const int PIN_BOTON    = 33;   // pulsador entre GPIO 33 y GND
+// LCD I2C: SDA = GPIO 21, SCL = GPIO 22, VCC = 5V, GND = GND.
 
-Adafruit_SSD1306 oled(128, 64, &Wire, -1);
+LiquidCrystal_I2C lcd(0x27, 16, 2);   // si no se ve nada, prueba 0x3F
+Preferences prefs;
 
-float pctSuave = -1;           // porcentaje filtrado
+float pctSuave = -1;
 String estadoAnterior = "";
 unsigned long ultimoEnvio = 0;
 int ultimoPctEnviado = -100;
 bool ultimoEnvioOk = false;
 
-void conectarWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  unsigned long t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 8000) delay(250);
-  Serial.println(WiFi.status() == WL_CONNECTED ? "{\"wifi\":\"ok\"}" : "{\"wifi\":\"sin_conexion\"}");
-}
-
-bool enviarLectura(int pct, float dist) {
-  if (WiFi.status() != WL_CONNECTED) return false;
-  WiFiClientSecure cliente;
-  cliente.setInsecure();   // suficiente para el prototipo; en producción, cargar el certificado raíz
-  HTTPClient http;
-  String url = String(SUPABASE_URL) + "/rest/v1/rpc/registrar_lectura";
-  if (!http.begin(cliente, url)) return false;
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("apikey", SUPABASE_KEY);
-  String body = String("{\"p_dispositivo\":\"") + DISPOSITIVO + "\",\"p_token\":\"" + TOKEN_SENSOR +
-                "\",\"p_pct\":" + pct + ",\"p_dist\":" + String(dist, 1) + "}";
-  int code = http.POST(body);
-  if (code != 200 && code != 204) {
-    Serial.print("{\"envio\":\"error\",\"http\":"); Serial.print(code);
-    Serial.print(",\"detalle\":"); Serial.print("\""); Serial.print(http.getString()); Serial.println("\"}");
-  }
-  http.end();
-  return code == 200 || code == 204;
-}
-
-// Una lectura del sensor en cm (-1 si no hubo eco)
+// ---------- Sensor ----------
 float medirUnaVez() {
   digitalWrite(PIN_TRIG, LOW);  delayMicroseconds(2);
   digitalWrite(PIN_TRIG, HIGH); delayMicroseconds(10);
@@ -88,7 +69,6 @@ float medirUnaVez() {
   return us == 0 ? -1 : us / 58.0;
 }
 
-// Mediana de 5 lecturas: ignora picos (por ejemplo, una mano que pasa)
 float medirMediana() {
   float v[5]; int n = 0;
   for (int i = 0; i < 5; i++) {
@@ -114,60 +94,155 @@ String estadoDe(int pct) {
   return "ok";
 }
 
+// ---------- Salidas ----------
 void actualizarLeds(const String& e) {
   digitalWrite(LED_VERDE,    e == "ok");
   digitalWrite(LED_AMARILLO, e == "aviso");
   digitalWrite(LED_ROJO,     e == "retiro");
 }
 
-void dibujarPantalla(int pct, const String& e, bool errorSensor) {
-  oled.clearDisplay();
-  oled.setTextColor(SSD1306_WHITE);
-
-  oled.setTextSize(1);
-  oled.setCursor(0, 0);
-  oled.print("EcoFab Lab  Cont. ");
-  oled.print(ID_CONTENEDOR);
-  oled.setCursor(110, 0);
-  oled.print(WiFi.status() == WL_CONNECTED ? (ultimoEnvioOk ? "ok" : "wf") : "--");
-  oled.drawLine(0, 10, 127, 10, SSD1306_WHITE);
-
-  if (errorSensor) {
-    oled.setTextSize(2);
-    oled.setCursor(0, 28);
-    oled.print("Sin lectura");
-    oled.display();
-    return;
-  }
-
-  // Porcentaje grande
-  oled.setTextSize(3);
-  oled.setCursor(0, 16);
-  oled.print(pct);
-  oled.print("%");
-
-  // Estado a la derecha
-  oled.setTextSize(1);
-  oled.setCursor(80, 18);
-  if (e == "ok")     oled.print("OK");
-  if (e == "aviso")  { oled.print("Casi"); oled.setCursor(80, 28); oled.print("lleno"); }
-  if (e == "retiro") { oled.print("RETIRAR"); }
-
-  // Barra de llenado
-  oled.drawRect(0, 48, 128, 14, SSD1306_WHITE);
-  oled.fillRect(2, 50, map(pct, 0, 100, 0, 124), 10, SSD1306_WHITE);
-  // Marcas de 80 % y 95 %
-  oled.drawLine(2 + 124 * UMBRAL_AVISO / 100, 45, 2 + 124 * UMBRAL_AVISO / 100, 47, SSD1306_WHITE);
-  oled.drawLine(2 + 124 * UMBRAL_RETIRO / 100, 45, 2 + 124 * UMBRAL_RETIRO / 100, 47, SSD1306_WHITE);
-
-  oled.display();
-}
-
+// tone() suena tanto en un buzzer pasivo (el de Wokwi) como en uno activo (el físico)
 void pitido(int veces) {
   for (int i = 0; i < veces; i++) {
-    digitalWrite(PIN_BUZZER, HIGH); delay(150);
-    digitalWrite(PIN_BUZZER, LOW);  delay(120);
+    tone(PIN_BUZZER, 2000);  delay(150);
+    noTone(PIN_BUZZER);      delay(120);
   }
+}
+
+// ---------- Pantalla ----------
+// Caracteres propios para la barra: 1 a 5 columnas llenas por celda
+byte barra1[8] = {0x10,0x10,0x10,0x10,0x10,0x10,0x10,0x10};
+byte barra2[8] = {0x18,0x18,0x18,0x18,0x18,0x18,0x18,0x18};
+byte barra3[8] = {0x1C,0x1C,0x1C,0x1C,0x1C,0x1C,0x1C,0x1C};
+byte barra4[8] = {0x1E,0x1E,0x1E,0x1E,0x1E,0x1E,0x1E,0x1E};
+byte barra5[8] = {0x1F,0x1F,0x1F,0x1F,0x1F,0x1F,0x1F,0x1F};
+
+void iniciarLcd() {
+  lcd.init();
+  lcd.backlight();
+  lcd.createChar(1, barra1);
+  lcd.createChar(2, barra2);
+  lcd.createChar(3, barra3);
+  lcd.createChar(4, barra4);
+  lcd.createChar(5, barra5);
+  lcd.clear();
+}
+
+// Escribe una línea completa de 16 caracteres (rellena con espacios),
+// así nunca quedan letras viejas ni basura en la pantalla.
+void linea(int fila, const char* texto) {
+  char buf[17];
+  snprintf(buf, sizeof(buf), "%-16s", texto);
+  lcd.setCursor(0, fila);
+  lcd.print(buf);
+}
+
+void mensajeLcd(const char* a, const char* b) {
+  linea(0, a);
+  linea(1, b);
+}
+
+// Barra de 'celdas' casilleros con 5 pasos por casillero
+void dibujarBarra(int fila, int col, int celdas, int pct) {
+  int pasos = (pct * celdas * 5 + 50) / 100;
+  lcd.setCursor(col, fila);
+  for (int i = 0; i < celdas; i++) {
+    int n = constrain(pasos - i * 5, 0, 5);
+    if (n == 0) lcd.print(' ');
+    else lcd.write((uint8_t)n);
+  }
+}
+
+// Fila 1: "Contenedor A 42%" (16 columnas exactas)    Fila 2: barra de 10 + estado
+void dibujarLcd(int pct, const String& e) {
+  char l1[17];
+  snprintf(l1, sizeof(l1), "Contenedor %s%3d%%", ID_CONTENEDOR, pct);
+  linea(0, l1);
+
+  dibujarBarra(1, 0, 10, pct);
+  lcd.setCursor(10, 1);
+  if (e == "ok")         lcd.print("    OK");
+  else if (e == "aviso") lcd.print("  ALTO");
+  else                   lcd.print(" LLENO");
+}
+
+// ---------- Red ----------
+void conectarWiFi() {
+  if (!ENVIAR_A_SUPABASE) return;
+  if (WiFi.status() == WL_CONNECTED) return;
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  unsigned long t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 8000) delay(250);
+  Serial.println(WiFi.status() == WL_CONNECTED ? "WiFi conectado" : "WiFi sin conexion");
+}
+
+bool enviarLectura(int pct, float dist) {
+  if (!ENVIAR_A_SUPABASE) return false;
+  if (WiFi.status() != WL_CONNECTED) return false;
+  WiFiClientSecure cliente;
+  cliente.setInsecure();   // suficiente para el prototipo
+  HTTPClient http;
+  String url = String(SUPABASE_URL) + "/rest/v1/rpc/registrar_lectura";
+  if (!http.begin(cliente, url)) return false;
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("apikey", SUPABASE_KEY);
+  String body = String("{\"p_dispositivo\":\"") + DISPOSITIVO + "\",\"p_token\":\"" + TOKEN_SENSOR +
+                "\",\"p_pct\":" + pct + ",\"p_dist\":" + String(dist, 1) + "}";
+  int code = http.POST(body);
+  if (code != 200 && code != 204) {
+    Serial.print("Error al enviar, HTTP "); Serial.print(code); Serial.print(": ");
+    Serial.println(http.getString());
+  }
+  else {
+    Serial.print("Lectura enviada al panel: "); Serial.print(pct); Serial.println(" %");
+  }
+  http.end();
+  return code == 200 || code == 204;
+}
+
+// ---------- Calibración con el botón ----------
+void revisarBoton() {
+  if (digitalRead(PIN_BOTON) != LOW) return;
+  delay(40);
+  if (digitalRead(PIN_BOTON) != LOW) return;
+
+  pitido(1);
+  mensajeLcd("Calibrando...", "Mantener vacio");
+  delay(1200);
+
+  // 10 mediciones con barra de avance; se queda con la mediana
+  const int N = 10;
+  float v[N]; int n = 0;
+  linea(1, "");
+  for (int i = 0; i < N; i++) {
+    float d = medirMediana();
+    if (d > 0) v[n++] = d;
+    dibujarBarra(1, 0, 16, (i + 1) * 100 / N);
+  }
+  for (int i = 0; i < n - 1; i++)
+    for (int j = i + 1; j < n; j++)
+      if (v[j] < v[i]) { float t = v[i]; v[i] = v[j]; v[j] = t; }
+  float d = (n >= 5) ? v[n / 2] : -1;
+
+  if (d > DIST_LLENO_CM + 5) {
+    DIST_VACIO_CM = d;
+    prefs.putFloat("vacio", d);
+    char l2[17]; snprintf(l2, sizeof(l2), "Vacio: %.1f cm", d);
+    mensajeLcd("Calibracion OK", l2);
+    pitido(2);
+    pctSuave = -1;
+    estadoAnterior = "";
+    Serial.print("Calibrado: vacio = "); Serial.print(d, 1); Serial.println(" cm");
+  } else if (d < 0) {
+    mensajeLcd("Error al medir", "Revisar sensor");
+    pitido(3);
+  } else {
+    mensajeLcd("No se calibro", "Vaciar y repetir");
+    pitido(3);
+  }
+  while (digitalRead(PIN_BOTON) == LOW) delay(10);
+  delay(2500);
 }
 
 void setup() {
@@ -178,46 +253,61 @@ void setup() {
   pinMode(LED_AMARILLO, OUTPUT);
   pinMode(LED_ROJO, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
+  pinMode(PIN_BOTON, INPUT_PULLUP);
 
-  if (!oled.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {   // si no enciende, probar 0x3D
-    Serial.println("{\"error\":\"oled\"}");
+  Wire.begin(21, 22);
+  Wire.setClock(100000);   // I2C a velocidad estándar: más estable con cables largos
+  iniciarLcd();
+
+  prefs.begin("ecofab", false);
+  DIST_VACIO_CM = prefs.getFloat("vacio", DIST_VACIO_CM);
+
+  // Prueba rápida de LEDs y buzzer al encender
+  digitalWrite(LED_VERDE, HIGH); delay(200);
+  digitalWrite(LED_AMARILLO, HIGH); delay(200);
+  digitalWrite(LED_ROJO, HIGH); pitido(1);
+  actualizarLeds("");
+
+  char l2[17]; snprintf(l2, sizeof(l2), "Contenedor %s", ID_CONTENEDOR);
+  mensajeLcd("  EcoFab  Lab", l2);
+  delay(1500);
+  if (ENVIAR_A_SUPABASE) {
+    mensajeLcd("Conectando", "a la red WiFi...");
+    conectarWiFi();
+    mensajeLcd(WiFi.status() == WL_CONNECTED ? "WiFi conectado" : "Sin WiFi",
+               WiFi.status() == WL_CONNECTED ? "" : "Modo local");
+    delay(1200);
   }
-  oled.clearDisplay();
-  oled.setTextSize(1);
-  oled.setTextColor(SSD1306_WHITE);
-  oled.setCursor(0, 24);
-  oled.print("Conectando WiFi...");
-  oled.display();
-  conectarWiFi();
+  mensajeLcd("Iniciando", "sensor...");
+  delay(600);
 }
 
 void loop() {
-  float d = medirMediana();
+  revisarBoton();
 
+  float d = medirMediana();
   if (d < 0) {
-    dibujarPantalla(0, "ok", true);
-    Serial.println("{\"bin\":\"" + String(ID_CONTENEDOR) + "\",\"error\":\"sensor\"}");
+    char l1[17]; snprintf(l1, sizeof(l1), "Contenedor %s", ID_CONTENEDOR);
+    mensajeLcd(l1, "Error de sensor");
+    Serial.println("Sin lectura del sensor: revisar Trig, Echo y divisor");
     delay(1000);
     return;
   }
 
   int pct = porcentaje(d);
-  // Suavizado: cambia de a poco para que no salte al echar un residuo
   pctSuave = (pctSuave < 0) ? pct : 0.7 * pctSuave + 0.3 * pct;
   int pctMostrar = (int)round(pctSuave);
   String e = estadoDe(pctMostrar);
 
   actualizarLeds(e);
-  dibujarPantalla(pctMostrar, e, false);
+  dibujarLcd(pctMostrar, e);
 
-  // Pitido solo al cruzar un umbral, no todo el rato
   if (e != estadoAnterior) {
     if (e == "aviso")  pitido(1);
     if (e == "retiro") pitido(3);
     estadoAnterior = e;
   }
 
-  // Envío a Supabase: cada CADA_MS o si el nivel cambió bastante
   bool cambio = abs(pctMostrar - ultimoPctEnviado) >= CAMBIO_MIN;
   if (cambio || millis() - ultimoEnvio >= CADA_MS) {
     conectarWiFi();
@@ -226,12 +316,9 @@ void loop() {
     if (ultimoEnvioOk) ultimoPctEnviado = pctMostrar;
   }
 
-  // Línea JSON por Serial (para depurar)
-  Serial.print("{\"bin\":\"");  Serial.print(ID_CONTENEDOR);
-  Serial.print("\",\"pct\":");  Serial.print(pctMostrar);
-  Serial.print(",\"dist\":");   Serial.print(d, 1);
-  Serial.print(",\"estado\":\""); Serial.print(e);
-  Serial.println("\"}");
+  Serial.print("dist="); Serial.print(d, 1);
+  Serial.print(" cm  pct="); Serial.print(pctMostrar);
+  Serial.print("  estado="); Serial.println(e);
 
-  delay(1000);
+  delay(700);
 }
