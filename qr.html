@@ -36,6 +36,7 @@
 .et-sello i{width:2.2cqw;height:2.2cqw;border-radius:.6cqw;display:inline-block}
 
 .qr-pag{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(10cm,100%),10cm));gap:18px;justify-content:center}
+.qr-btns{display:flex;gap:8px;flex-wrap:wrap}
 .qr-sel{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px}
 .qr-sel label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);border-radius:999px;padding:6px 12px;font-weight:600;font-size:14px;background:var(--surface)}
 @page{size:A4 portrait;margin:7mm 5mm}
@@ -63,6 +64,7 @@
   </div>
 </header>
 <main id="view"></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 const ETIQ=[
  {id:"",c:"#17262A",sup:"EcoFab Lab, Lab881",tit:"Estación de residuos",acc:"Escanea para registrar tu residuo",si:"Te diremos en qué contenedor va: <b>PLA, resina o corte láser</b>.",pie:"Entrada del laboratorio"},
@@ -93,10 +95,92 @@ const base=location.origin;
 $("#view").innerHTML=`<section>
   <div class="qr-head"><div><h1 style="font-size:clamp(26px,4vw,36px)">Códigos QR</h1>
     <p>Etiquetas de 10 × 13 cm, 4 por hoja A4. Imprime al 100 % (sin "ajustar a la página") y recorta por la línea punteada. Apuntan a ${esc(base)}.</p></div>
-    <button class="btn dark" onclick="window.print()">Imprimir etiquetas</button></div>
+    <div class="qr-btns"><button class="btn dark" id="btn-pdf">Descargar PDF</button><button class="btn" onclick="window.print()">Imprimir</button></div></div>
   <div class="qr-sel" role="group" aria-label="Etiquetas a imprimir">${ETIQ.map((e,i)=>`<label><input type="checkbox" data-i="${i}" checked> ${e.id?"Contenedor "+e.id:"Estación"}</label>`).join("")}</div>
   <div class="qr-pag">${ETIQ.map(e=>etiqueta(e,base)).join("")}</div>
 </section>`;
+/* ---------- PDF descargable: etiquetas de 10 × 13 cm, 4 por hoja A4, dibujadas en vectores ---------- */
+function cargarJsPDF(){
+  if(window.jspdf)return Promise.resolve();
+  return new Promise((ok,mal)=>{const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";sc.onload=ok;sc.onerror=mal;document.head.appendChild(sc)});
+}
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mezcla=(h,k)=>rgb(h).map(v=>Math.round(v*k+255*(1-k)));
+function segmentos(html){
+  const out=[];html.split(/<br\s*\/?>/i).forEach((linea,li)=>{
+    const partes=linea.split(/(<b>[\s\S]*?<\/b>)/);
+    partes.forEach(pt=>{if(!pt)return;const b=/^<b>/.test(pt);pt.replace(/<[^>]+>/g,"").split(/\s+/).filter(Boolean).forEach(w=>out.push({w,b,br:false}))});
+    if(li<html.split(/<br\s*\/?>/i).length-1)out.push({br:true});
+  });return out;
+}
+function textoMixto(doc,html,cx,y,ancho,tam,inter){
+  doc.setFontSize(tam);const sp=doc.getTextWidth(" ");
+  const ancho_=t=>{doc.setFont("helvetica",t.b?"bold":"normal");return doc.getTextWidth(t.w)};
+  const lineas=[[]];let w=0;
+  segmentos(html).forEach(t=>{
+    if(t.br){lineas.push([]);w=0;return}
+    if(/^[.,;:]+$/.test(t.w)){const l=lineas[lineas.length-1],u=l[l.length-1];if(u){u.p=(u.p||"")+t.w;doc.setFont("helvetica","normal");const pw=doc.getTextWidth(t.w);u.tw+=pw;w+=pw}return}
+    const tw=ancho_(t),act=lineas[lineas.length-1];
+    if(act.length&&w+sp+tw>ancho){lineas.push([]);w=0}
+    const l=lineas[lineas.length-1];w+=(l.length?sp:0)+tw;l.push(Object.assign({tw},t));
+  });
+  lineas.forEach((l,i)=>{
+    const tot=l.reduce((a,t,j)=>a+t.tw+(j?sp:0),0);let x=cx-tot/2;
+    l.forEach(t=>{doc.setFont("helvetica",t.b?"bold":"normal");doc.text(t.w,x,y+i*inter);
+      if(t.p){const ww=doc.getTextWidth(t.w);doc.setFont("helvetica","normal");doc.text(t.p,x+ww,y+i*inter)}x+=t.tw+sp});
+  });
+}
+function etiquetaPDF(doc,e,x,y,base){
+  const W=100,H=130,col=rgb(e.c),tinta=[20,33,31];
+  // borde de corte
+  doc.setLineDashPattern([1.2,1.2],0);doc.setDrawColor(150,165,162);doc.setLineWidth(.2);doc.rect(x,y,W,H);doc.setLineDashPattern([],0);
+  // franja de color
+  doc.setFillColor(...col);doc.rect(x,y,W,24,"F");
+  doc.setTextColor(255,255,255);
+  let tx=x+5;
+  if(e.id){doc.setFont("helvetica","bold");doc.setFontSize(54);doc.text(e.id,x+5,y+20.5);tx=x+5+doc.getTextWidth(e.id)+4}
+  doc.setFont("helvetica","bold");doc.setFontSize(9);doc.text(e.sup,tx,y+8.5);
+  doc.setFontSize(17);const tl=doc.splitTextToSize(e.tit,x+W-5-tx);
+  doc.text(tl.slice(0,2),tx,tl.length>1?y+14.5:y+16.5,{lineHeightFactor:1.05});
+  // QR
+  const url=base.replace(/\/+$/,"")+"/registro"+(e.id?"?c="+e.id:"");
+  const q=qrcode(0,"Q");q.addData(url);q.make();
+  const n=q.getModuleCount(),lado=58,m=lado/n,qx=x+(W-lado)/2,qy=y+33;
+  doc.setFillColor(...tinta);
+  for(let r=0;r<n;r++){let c=0;while(c<n){if(q.isDark(r,c)){let k=c;while(k<n&&q.isDark(r,k))k++;doc.rect(qx+c*m,qy+r*m,(k-c)*m+.02,m+.02,"F");c=k}else c++}}
+  // esquinas de color
+  const f=68,fx=x+(W-f)/2,fy=qy+lado/2-f/2,L=9;
+  doc.setDrawColor(...col);doc.setLineWidth(1.4);doc.setLineCap("round");
+  [[fx,fy,1,1],[fx+f,fy,-1,1],[fx,fy+f,1,-1],[fx+f,fy+f,-1,-1]].forEach(([a,b,sx,sy])=>{doc.line(a,b,a+sx*L,b);doc.line(a,b,a,b+sy*L)});
+  // textos
+  doc.setTextColor(...tinta);doc.setFont("helvetica","bold");doc.setFontSize(13);
+  doc.text(e.acc.replace(/<[^>]+>/g,""),x+W/2,y+106,{align:"center"});
+  doc.setTextColor(63,79,76);
+  textoMixto(doc,e.si,x+W/2,y+111.5,86,8.6,3.9);
+  // pie
+  doc.setDrawColor(...mezcla(e.c,.3));doc.setLineWidth(.5);doc.line(x,y+121,x+W,y+121);
+  ["#3E9B2F","#B07805","#B92B4B","#2563C9"].forEach((h,i)=>{doc.setFillColor(...rgb(h));doc.roundedRect(x+5+i*3,y+124.3,2.2,2.2,.5,.5,"F")});
+  doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(90,107,104);doc.text("EcoFab Lab",x+18.5,y+126.2);
+  doc.setFont("helvetica","bold");doc.setTextColor(...col);doc.text(e.pie,x+W-5,y+126.2,{align:"right"});
+}
+document.getElementById("btn-pdf").addEventListener("click",async ev=>{
+  const bt=ev.currentTarget,txt=bt.textContent;
+  const elegidas=ETIQ.filter((e,i)=>{const c=document.querySelector(`[data-i="${i}"]`);return !c||c.checked});
+  if(!elegidas.length){toast("Marca al menos una etiqueta.");return}
+  bt.disabled=true;bt.textContent="Generando PDF…";
+  try{
+    await cargarJsPDF();
+    const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"});
+    const pos=[[5,18.5],[105,18.5],[5,148.5],[105,148.5]];
+    elegidas.forEach((e,i)=>{if(i&&i%4===0)doc.addPage();const [px,py]=pos[i%4];etiquetaPDF(doc,e,px,py,base)});
+    const pags=Math.ceil(elegidas.length/4);
+    for(let p=1;p<=pags;p++){doc.setPage(p);doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.setTextColor(120,135,132);
+      doc.text(`EcoFab Lab, etiquetas QR de 10 × 13 cm. Imprime al 100 % (tamaño real) y recorta por la línea punteada. Apuntan a ${base}.`,105,10,{align:"center",maxWidth:196})}
+    doc.save("etiquetas-qr-ecofab.pdf");
+    toast(`PDF descargado: ${elegidas.length} etiqueta${elegidas.length===1?"":"s"} en ${pags} hoja${pags===1?"":"s"}.`);
+  }catch(err){toast("No se pudo generar el PDF. Revisa tu conexión e intenta de nuevo.")}
+  bt.disabled=false;bt.textContent=txt;
+});
 document.addEventListener("change",ev=>{const i=ev.target.dataset.i;if(i!=null)document.querySelectorAll(".qr-pag .et")[i].classList.toggle("no",!ev.target.checked)});
 </script>
 </body>
