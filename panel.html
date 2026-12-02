@@ -174,7 +174,10 @@ function suscribir(){
 }
 async function accion(fn,args,ok){
   const {error}=await sb.rpc(fn,args);
-  if(error){toast(error.message||"No se pudo completar la acción.");return false}
+  if(error){
+    const falta=/schema cache|could not find the function|pct_manual|does not exist/i.test(error.message||"");
+    toast(falta?"Falta actualizar Supabase: ejecuta supabase/migracion_nivel_prueba.sql en el SQL Editor y vuelve a intentar.":(error.message||"No se pudo completar la acción."));
+    refrescar();return false}
   if(ok)toast(ok);
   await Promise.all(["contenedores","retiros","avisos"].map(cargar));refrescar();
   return true;

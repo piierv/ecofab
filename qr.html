@@ -6,10 +6,48 @@
 <title>Códigos QR – EcoFab Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,500..800&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,500..800&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/estilos.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="/comun.js"></script>
+<style>
+/* Etiqueta QR: 10 cm de ancho × 13 cm de alto. Dentro, 1cqw = 1 mm. */
+.et{width:min(10cm,100%);aspect-ratio:10/13;container-type:inline-size;background:#fff;color:#14211F;border-radius:3.5cqw;overflow:hidden;display:flex;flex-direction:column;font-family:"Archivo","Helvetica Neue",Arial,sans-serif;box-shadow:0 0 0 1px #CFD8D5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.et-band{background:var(--c);color:#fff;display:flex;align-items:center;gap:3.5cqw;padding:4cqw 5cqw;min-height:24cqw}
+.et-letra{font-weight:800;font-stretch:80%;font-size:19cqw;line-height:.8;letter-spacing:-.03em}
+.et-band.sin .et-letra{display:none}
+.et-tit{display:flex;flex-direction:column;gap:1cqw}
+.et-tit small{font-size:3.4cqw;font-weight:600;opacity:.9}
+.et-tit b{font-size:6.6cqw;font-weight:800;font-stretch:88%;line-height:1.02;letter-spacing:-.01em}
+.et-qr{position:relative;flex:1;display:grid;place-items:center;padding:5cqw 0}
+.et-qr svg{width:58cqw;height:58cqw;display:block}
+.et-marco{position:absolute;left:50%;top:50%;width:68cqw;height:68cqw;transform:translate(-50%,-50%);pointer-events:none}
+.et-marco i{position:absolute;width:9cqw;height:9cqw;border:1.4cqw solid var(--c)}
+.et-marco i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0;border-radius:2.5cqw 0 0 0}
+.et-marco i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0;border-radius:0 2.5cqw 0 0}
+.et-marco i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0;border-radius:0 0 0 2.5cqw}
+.et-marco i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0;border-radius:0 0 2.5cqw 0}
+.et-acc{text-align:center;font-weight:800;font-size:5cqw;margin:0;padding:0 5cqw}
+.et-si{margin:1.2cqw 5cqw 0;text-align:center;font-family:"Public Sans","Segoe UI",Arial,sans-serif;font-size:3.3cqw;line-height:1.35;color:#3F4F4C}
+.et-si b{color:#14211F}
+.et-pie{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:2cqw;padding:2.6cqw 5cqw;border-top:.5cqw solid color-mix(in srgb,var(--c) 30%,#fff);font-family:"Public Sans","Segoe UI",Arial,sans-serif;font-size:2.8cqw;color:#5A6B68;margin-block-start:2cqw}
+.et-pie span:last-child{font-weight:700;color:var(--c);text-align:right}
+.et-sello{display:inline-flex;gap:.8cqw;vertical-align:middle;margin-right:1.4cqw}
+.et-sello i{width:2.2cqw;height:2.2cqw;border-radius:.6cqw;display:inline-block}
+
+.qr-pag{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(10cm,100%),10cm));gap:18px;justify-content:center}
+.qr-sel{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px}
+.qr-sel label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);border-radius:999px;padding:6px 12px;font-weight:600;font-size:14px;background:var(--surface)}
+@page{size:A4 portrait;margin:7mm 5mm}
+@media print{
+  .top,.qr-head,.qr-sel{display:none!important}
+  body{background:#fff!important}
+  main{padding:0!important;max-width:none!important}
+  .qr-pag{grid-template-columns:10cm 10cm;gap:0;justify-content:center}
+  .et{width:10cm;height:13cm;border-radius:0;box-shadow:none;outline:.2mm dashed #9AA8A5;outline-offset:-.1mm;break-inside:avoid}
+  .et.no{display:none}
+}
+</style>
 </head>
 <body>
 <header class="top">
@@ -26,25 +64,40 @@
 </header>
 <main id="view"></main>
 <script>
-function qrSvg(text){
-  if(typeof qrcode!=="function")return `<p class="empty">No se pudo cargar el generador de QR.</p>`;
-  const q=qrcode(0,"M");q.addData(text);q.make();
-  const n=q.getModuleCount(),m=2,size=n+m*2;let d="";
-  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))d+=`M${c+m} ${r+m}h1v1h-1z`;
-  return `<svg viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" aria-hidden="true"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#17262A"/></svg>`;
+const ETIQ=[
+ {id:"",c:"#17262A",sup:"EcoFab Lab, Lab881",tit:"Estación de residuos",acc:"Escanea para registrar tu residuo",si:"Te diremos en qué contenedor va: <b>PLA, resina o corte láser</b>.",pie:"Entrada del laboratorio"},
+ {id:"A",c:"#3E9B2F",sup:"Contenedor A",tit:"PLA",acc:"Escanea al dejar tu residuo",si:"<b>Sí:</b> soportes, impresiones fallidas y restos de filamento PLA.<br><b>No:</b> resina ni otros plásticos.",pie:"Impresión 3D FDM"},
+ {id:"B",c:"#B07805",sup:"Contenedor B",tit:"Resina endurecida",acc:"Escanea al dejar tu residuo",si:"<b>Sí:</b> piezas y soportes de resina ya curados.<br><b>No:</b> resina líquida ni papel con resina.",pie:"Impresión 3D de resina"},
+ {id:"C",c:"#B92B4B",sup:"Contenedor C, solo operador",tit:"Resina líquida y alcohol",acc:"Escanea y entrega al operador",si:"Residuo peligroso. <b>No lo deposites tú:</b> el operador lo guarda en el gabinete cerrado.",pie:"Residuo peligroso"},
+ {id:"D",c:"#2563C9",sup:"Contenedor D",tit:"Corte láser",acc:"Escanea al dejar tu residuo",si:"<b>Sí:</b> recortes de MDF, acrílico, cartón y madera.<br><b>No:</b> PLA ni resina.",pie:"Cortadora láser"}
+];
+function etQr(text){
+  if(typeof qrcode!=="function")return '<p style="font-size:4cqw">No se pudo cargar el generador de QR.</p>';
+  const q=qrcode(0,"Q");q.addData(text);q.make();
+  const n=q.getModuleCount();let d="";
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))d+=`M${c} ${r}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="Código QR"><path d="${d}" fill="#14211F"/></svg>`;
 }
+function etiqueta(e,base){
+  const url=base.replace(/\/+$/,"")+"/registro"+(e.id?"?c="+e.id:"");
+  return `<article class="et" style="--c:${e.c}">
+    <div class="et-band${e.id?"":" sin"}"><span class="et-letra">${e.id}</span><span class="et-tit"><small>${e.sup}</small><b>${e.tit}</b></span></div>
+    <div class="et-qr">${etQr(url)}<span class="et-marco" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+    <p class="et-acc">${e.acc}</p>
+    <p class="et-si">${e.si}</p>
+    <div class="et-pie"><span><span class="et-sello"><i style="background:#3E9B2F"></i><i style="background:#B07805"></i><i style="background:#B92B4B"></i><i style="background:#2563C9"></i></span>EcoFab Lab</span><span>${e.pie}</span></div>
+  </article>`;
+}
+
 const base=location.origin;
-const cards=[{url:base+"/registro",letter:"",title:"Estación de residuos",color:"#17262A",text:"Escanea para registrar tu residuo",kind:"Pegar en la entrada del laboratorio"}]
-  .concat(IDS.map(id=>({url:base+"/registro?c="+id,letter:id,title:BINS[id].name,color:BINS[id].hex,text:"Escanea al dejar tu residuo para confirmar",kind:BINS[id].physical?"Contenedor físico con sensor":"Contenedor de maqueta"})));
 $("#view").innerHTML=`<section>
   <div class="qr-head"><div><h1 style="font-size:clamp(26px,4vw,36px)">Códigos QR</h1>
-    <p>Imprime esta hoja y pega cada código en su contenedor. Apuntan a ${esc(base)}, así que genérala desde la dirección definitiva de Vercel.</p></div>
-    <button class="btn dark" onclick="window.print()">Imprimir hoja</button></div>
-  <div class="sheet">${cards.map(c=>`<div class="card">
-    <div class="band" style="background:${c.color}">${c.letter?`<b>${c.letter}</b>`:""}<span>${esc(c.title)}</span></div>
-    <div class="code">${qrSvg(c.url)}</div>
-    <p>${c.text}</p><div class="kind">${c.kind}</div></div>`).join("")}</div>
+    <p>Etiquetas de 10 × 13 cm, 4 por hoja A4. Imprime al 100 % (sin "ajustar a la página") y recorta por la línea punteada. Apuntan a ${esc(base)}.</p></div>
+    <button class="btn dark" onclick="window.print()">Imprimir etiquetas</button></div>
+  <div class="qr-sel" role="group" aria-label="Etiquetas a imprimir">${ETIQ.map((e,i)=>`<label><input type="checkbox" data-i="${i}" checked> ${e.id?"Contenedor "+e.id:"Estación"}</label>`).join("")}</div>
+  <div class="qr-pag">${ETIQ.map(e=>etiqueta(e,base)).join("")}</div>
 </section>`;
+document.addEventListener("change",ev=>{const i=ev.target.dataset.i;if(i!=null)document.querySelectorAll(".qr-pag .et")[i].classList.toggle("no",!ev.target.checked)});
 </script>
 </body>
 </html>
